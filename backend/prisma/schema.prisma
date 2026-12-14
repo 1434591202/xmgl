@@ -1,0 +1,401 @@
+// ProjectOS 第一期数据库模型（MySQL 8）
+// 状态类字段一期使用业务中文字面值，便于与需求稿保持一致；后续如需枚举化再通过迁移调整。
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ============ 用户与权限 ============
+
+model SysDepartment {
+  id        BigInt   @id @default(autoincrement())
+  name      String   @db.VarChar(100)
+  code      String?  @unique @db.VarChar(50)
+  parentId  BigInt?  @map("parent_id")
+  status    String   @default("active") @db.VarChar(20)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  parent   SysDepartment?  @relation("DepartmentTree", fields: [parentId], references: [id])
+  children SysDepartment[] @relation("DepartmentTree")
+  users    SysUser[]
+
+  @@map("sys_departments")
+}
+
+model SysUser {
+  id           BigInt   @id @default(autoincrement())
+  username     String   @unique @db.VarChar(64)
+  passwordHash String   @map("password_hash") @db.VarChar(255)
+  realName     String?  @map("real_name") @db.VarChar(64)
+  email        String?  @db.VarChar(128)
+  phone        String?  @db.VarChar(32)
+  departmentId BigInt?  @map("department_id")
+  status       String   @default("active") @db.VarChar(20)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  department SysDepartment? @relation(fields: [departmentId], references: [id])
+  userRoles  SysUserRole[]
+
+  ownedProjects     Project[]              @relation("ProjectOwner")
+  projectMembers    ProjectMember[]
+  progressLogs      ProjectProgressLog[]
+  ownedFollowups    ProjectFollowup[]      @relation("FollowupOwner")
+  createdRecords    ProjectFollowupRecord[] @relation("FollowupRecordFollower")
+  editedRecords     ProjectFollowupRecord[] @relation("FollowupRecordEditor")
+  ownedResources    ProjectResource[]      @relation("ResourceOwner")
+  notifications     UserNotification[]
+  notificationLogs  NotificationLog[]
+  mcpTokens         McpToken[]
+  operationLogs     OperationLog[]
+
+  @@index([departmentId])
+  @@map("sys_users")
+}
+
+model SysRole {
+  id          BigInt   @id @default(autoincrement())
+  code        String   @unique @db.VarChar(64)
+  name        String   @db.VarChar(64)
+  description String?  @db.VarChar(255)
+  status      String   @default("active") @db.VarChar(20)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  userRoles       SysUserRole[]
+  rolePermissions SysRolePermission[]
+
+  @@map("sys_roles")
+}
+
+model SysPermission {
+  id        BigInt   @id @default(autoincrement())
+  code      String   @unique @db.VarChar(100)
+  name      String   @db.VarChar(100)
+  type      String   @default("function") @db.VarChar(20) // menu | function | data
+  parentId  BigInt?  @map("parent_id")
+  sort      Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  parent          SysPermission?       @relation("PermissionTree", fields: [parentId], references: [id])
+  children        SysPermission[]      @relation("PermissionTree")
+  rolePermissions SysRolePermission[]
+  tokenPermissions McpTokenPermission[]
+
+  @@map("sys_permissions")
+}
+
+model SysUserRole {
+  userId BigInt @map("user_id")
+  roleId BigInt @map("role_id")
+
+  user SysUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role SysRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@map("sys_user_roles")
+}
+
+model SysRolePermission {
+  roleId       BigInt @map("role_id")
+  permissionId BigInt @map("permission_id")
+
+  role       SysRole       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission SysPermission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("sys_role_permissions")
+}
+
+// ============ 项目业务 ============
+
+model Project {
+  id                 BigInt    @id @default(autoincrement())
+  projectNo          String    @unique @map("project_no") @db.VarChar(64)
+  name               String    @db.VarChar(200)
+  customerName       String    @map("customer_name") @db.VarChar(200)
+  projectType        String?   @map("project_type") @db.VarChar(50)
+  status             String    @db.VarChar(30) // 开发中、测试中、维护中、已交付等
+  ownerId            BigInt    @map("owner_id")
+  startAt            DateTime? @map("start_at") @db.Date
+  expectedDeliveryAt DateTime? @map("expected_delivery_at") @db.Date
+  actualDeliveryAt   DateTime? @map("actual_delivery_at") @db.Date
+  progress           Int       @default(0)
+  zentaoUrl          String?   @map("zentao_url") @db.VarChar(500)
+  sourceFollowupId   BigInt?   @unique @map("source_followup_id")
+  description        String?   @db.Text
+  deletedAt          DateTime? @map("deleted_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  owner          SysUser            @relation("ProjectOwner", fields: [ownerId], references: [id])
+  sourceFollowup ProjectFollowup?   @relation("ProjectSourceFollowup", fields: [sourceFollowupId], references: [id])
+  members        ProjectMember[]
+  progressLogs   ProjectProgressLog[]
+  resources      ProjectResource[]
+  tokenScopes    McpTokenProjectScope[]
+
+  @@index([status])
+  @@index([ownerId])
+  @@index([deletedAt])
+  @@map("projects")
+}
+
+model ProjectMember {
+  id        BigInt   @id @default(autoincrement())
+  projectId BigInt   @map("project_id")
+  userId    BigInt   @map("user_id")
+  roleName  String?  @map("role_name") @db.VarChar(50)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    SysUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@map("project_members")
+}
+
+model ProjectProgressLog {
+  id        BigInt   @id @default(autoincrement())
+  projectId BigInt   @map("project_id")
+  progress  Int
+  note      String?  @db.VarChar(500)
+  createdBy BigInt   @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  author  SysUser @relation(fields: [createdBy], references: [id])
+
+  @@index([projectId])
+  @@map("project_progress_logs")
+}
+
+model ProjectFollowup {
+  id                   BigInt    @id @default(autoincrement())
+  followupNo           String    @unique @map("followup_no") @db.VarChar(64)
+  projectName          String    @map("project_name") @db.VarChar(200)
+  customerName         String    @map("customer_name") @db.VarChar(200)
+  contactName          String?   @map("contact_name") @db.VarChar(64)
+  contactInfo          String?   @map("contact_info") @db.VarChar(128)
+  ownerId              BigInt    @map("owner_id")
+  developmentStartedAt DateTime? @map("development_started_at") @db.Date
+  expectedContractAt   DateTime? @map("expected_contract_at") @db.Date
+  contractStatus       String    @default("未签订") @map("contract_status") @db.VarChar(20)
+  status               String    @default("跟进中") @db.VarChar(30)
+  progress             Int       @default(0)
+  zentaoUrl            String?   @map("zentao_url") @db.VarChar(500)
+  description          String?   @db.Text
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  owner         SysUser                @relation("FollowupOwner", fields: [ownerId], references: [id])
+  records       ProjectFollowupRecord[]
+  sourceProject Project?               @relation("ProjectSourceFollowup")
+
+  @@index([status])
+  @@index([ownerId])
+  @@map("project_followups")
+}
+
+model ProjectFollowupRecord {
+  id               BigInt   @id @default(autoincrement())
+  followupId       BigInt   @map("followup_id")
+  followedAt       DateTime @map("followed_at")
+  followerId       BigInt   @map("follower_id")
+  content          String   @db.Text
+  customerFeedback String?  @map("customer_feedback") @db.Text
+  nextFollowupAt   DateTime? @map("next_followup_at")
+  result           String?  @db.VarChar(255)
+  updatedBy        BigInt?  @map("updated_by")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  followup ProjectFollowup @relation(fields: [followupId], references: [id], onDelete: Cascade)
+  follower SysUser         @relation("FollowupRecordFollower", fields: [followerId], references: [id])
+  editor   SysUser?        @relation("FollowupRecordEditor", fields: [updatedBy], references: [id])
+
+  @@index([followupId])
+  @@map("project_followup_records")
+}
+
+// ============ 资源与通知 ============
+
+model ResourceType {
+  id        BigInt   @id @default(autoincrement())
+  name      String   @db.VarChar(64)
+  code      String   @unique @db.VarChar(64)
+  sort      Int      @default(0)
+  status    String   @default("active") @db.VarChar(20)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  resources         ProjectResource[]
+  notificationRules NotificationRule[]
+
+  @@map("resource_types")
+}
+
+model ProjectResource {
+  id             BigInt    @id @default(autoincrement())
+  projectId      BigInt?   @map("project_id")
+  resourceTypeId BigInt    @map("resource_type_id")
+  resourceName   String    @map("resource_name") @db.VarChar(200)
+  provider       String?   @db.VarChar(100)
+  purchasedAt    DateTime? @map("purchased_at") @db.Date
+  expireAt       DateTime  @map("expire_at") @db.Date
+  renewalPrice   Decimal?  @map("renewal_price") @db.Decimal(12, 2)
+  ownerId        BigInt    @map("owner_id")
+  renewalStatus  String    @default("待续费") @map("renewal_status") @db.VarChar(20)
+  description    String?   @db.VarChar(1000)
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  project          Project?          @relation(fields: [projectId], references: [id])
+  resourceType     ResourceType      @relation(fields: [resourceTypeId], references: [id])
+  owner            SysUser           @relation("ResourceOwner", fields: [ownerId], references: [id])
+  notificationLogs NotificationLog[]
+
+  @@index([projectId])
+  @@index([expireAt])
+  @@map("project_resources")
+}
+
+model NotificationRule {
+  id             BigInt   @id @default(autoincrement())
+  name           String   @db.VarChar(100)
+  resourceTypeId BigInt?  @map("resource_type_id")
+  remindDays     String   @default("30,15,7,3,1,0") @map("remind_days") @db.VarChar(100)
+  channels       String   @default("in_app,desktop") @db.VarChar(100)
+  enabled        Boolean  @default(true)
+  description    String?  @db.VarChar(255)
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  resourceType ResourceType?     @relation(fields: [resourceTypeId], references: [id])
+  logs         NotificationLog[]
+
+  @@map("notification_rules")
+}
+
+model NotificationLog {
+  id           BigInt    @id @default(autoincrement())
+  ruleId       BigInt    @map("rule_id")
+  resourceId   BigInt    @map("resource_id")
+  userId       BigInt    @map("user_id")
+  remindDays   Int       @map("remind_days")
+  channel      String    @db.VarChar(20)
+  status       String    @default("pending") @db.VarChar(20)
+  retryCount   Int       @default(0) @map("retry_count")
+  errorMessage String?   @map("error_message") @db.VarChar(500)
+  sentAt       DateTime? @map("sent_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  rule     NotificationRule @relation(fields: [ruleId], references: [id])
+  resource ProjectResource  @relation(fields: [resourceId], references: [id])
+  user     SysUser          @relation(fields: [userId], references: [id])
+
+  @@unique([ruleId, resourceId, remindDays, userId, channel])
+  @@index([status])
+  @@map("notification_logs")
+}
+
+model UserNotification {
+  id          BigInt    @id @default(autoincrement())
+  userId      BigInt    @map("user_id")
+  title       String    @db.VarChar(200)
+  content     String?   @db.Text
+  type        String    @default("resource_expiring") @db.VarChar(50)
+  relatedType String?   @map("related_type") @db.VarChar(50)
+  relatedId   BigInt?   @map("related_id")
+  readAt      DateTime? @map("read_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  user SysUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@map("user_notifications")
+}
+
+// ============ MCP 与审计 ============
+
+model McpToken {
+  id         BigInt    @id @default(autoincrement())
+  userId     BigInt    @map("user_id")
+  tokenName  String    @map("token_name") @db.VarChar(100)
+  tokenHash  String    @unique @map("token_hash") @db.VarChar(255)
+  expiresAt  DateTime? @map("expires_at")
+  lastUsedAt DateTime? @map("last_used_at")
+  status     String    @default("active") @db.VarChar(20)
+  createdAt  DateTime  @default(now()) @map("created_at")
+  revokedAt  DateTime? @map("revoked_at")
+
+  user          SysUser               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permissions   McpTokenPermission[]
+  projectScopes McpTokenProjectScope[]
+  callLogs      McpCallLog[]
+
+  @@index([userId])
+  @@map("mcp_tokens")
+}
+
+model McpTokenPermission {
+  tokenId      BigInt @map("token_id")
+  permissionId BigInt @map("permission_id")
+
+  token      McpToken      @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+  permission SysPermission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([tokenId, permissionId])
+  @@map("mcp_token_permissions")
+}
+
+model McpTokenProjectScope {
+  tokenId   BigInt @map("token_id")
+  projectId BigInt @map("project_id")
+
+  token   McpToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+  project Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@id([tokenId, projectId])
+  @@map("mcp_token_project_scopes")
+}
+
+model OperationLog {
+  id         BigInt   @id @default(autoincrement())
+  userId     BigInt?  @map("user_id")
+  module     String   @db.VarChar(50)
+  action     String   @db.VarChar(50)
+  targetType String?  @map("target_type") @db.VarChar(50)
+  targetId   BigInt?  @map("target_id")
+  detail     Json?
+  ip         String?  @db.VarChar(64)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user SysUser? @relation(fields: [userId], references: [id])
+
+  @@index([userId, createdAt])
+  @@map("operation_logs")
+}
+
+model McpCallLog {
+  id            BigInt   @id @default(autoincrement())
+  tokenId       BigInt   @map("token_id")
+  toolName      String   @map("tool_name") @db.VarChar(100)
+  requestParams Json?    @map("request_params")
+  resultStatus  String   @map("result_status") @db.VarChar(20)
+  errorMessage  String?  @map("error_message") @db.VarChar(500)
+  durationMs    Int?     @map("duration_ms")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  token McpToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+
+  @@index([tokenId, createdAt])
+  @@map("mcp_call_logs")
+}

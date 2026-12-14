@@ -1,0 +1,101 @@
+// ProjectOS 深色科技风主题令牌
+html.dark {
+  color-scheme: dark;
+
+  --app-bg: #050a13;
+  --app-bg-soft: #081120;
+  --app-panel: #0b1523;
+  --app-panel-strong: #0e1a2b;
+  --app-line: rgba(120, 200, 235, 0.14);
+  --app-line-strong: rgba(34, 211, 238, 0.32);
+  --app-text: #e7f1fb;
+  --app-text-muted: #7d90a8;
+  --app-accent: #22d3ee;
+  --app-accent-2: #3b82f6;
+  --app-warn: #f5a524;
+
+  // Element Plus 主色与深色场景下的派生色
+  --el-color-primary: #22d3ee;
+  --el-color-primary-light-3: #4adef5;
+  --el-color-primary-light-5: #7de7f8;
+  --el-color-primary-light-7: #a9effb;
+  --el-color-primary-light-8: #c2f3fc;
+  --el-color-primary-light-9: #0c1c24;
+  --el-color-primary-dark-2: #1aa8bd;
+
+  --el-bg-color: #0b1523;
+  --el-bg-color-page: #050a13;
+  --el-bg-color-overlay: #0e1a2b;
+  --el-text-color-primary: #e7f1fb;
+  --el-text-color-regular: #b7c6d8;
+  --el-text-color-secondary: #7d90a8;
+  --el-border-color: rgba(120, 200, 235, 0.18);
+  --el-border-color-light: rgba(120, 200, 235, 0.14);
+  --el-border-color-lighter: rgba(120, 200, 235, 0.1);
+  --el-fill-color-blank: #0b1523;
+  --el-fill-color-light: rgba(120, 200, 235, 0.06);
+  --el-fill-color: rgba(120, 200, 235, 0.08);
+  --el-mask-color: rgba(3, 8, 15, 0.75);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: 'Helvetica Neue', Helvetica, 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif;
+  font-size: 14px;
+  color: var(--app-text);
+  background-color: var(--app-bg);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  background-image:
+    linear-gradient(rgba(120, 200, 235, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(120, 200, 235, 0.035) 1px, transparent 1px);
+  background-size: 64px 64px;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.mono {
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+}
+
+.panel {
+  position: relative;
+  background: linear-gradient(160deg, rgba(14, 26, 43, 0.92), rgba(7, 13, 24, 0.94));
+  border: 1px solid var(--app-line);
+  border-radius: 6px;
+  box-shadow:
+    0 24px 60px -32px rgba(0, 0, 0, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(120, 200, 235, 0.18);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 200, 235, 0.32);
+}
