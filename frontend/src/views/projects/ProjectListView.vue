@@ -183,6 +183,9 @@ async function submitForm() {
         code: nextProjectCode(),
         name: form.name,
         customer: form.customer,
+        customerContact: '',
+        customerPhone: '',
+        customerAddress: '',
         category: form.category,
         status: form.status,
         owner: form.owner,
@@ -316,11 +319,14 @@ function statusMeta(status: ProjectStatus) {
             <span v-else class="text-muted">未设置</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="168" fixed="right">
+        <el-table-column label="操作" width="248" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click="router.push(`/projects/${row.id}`)">查看</el-button>
-            <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
-            <el-button link type="danger" @click="removeProject(row)">删除</el-button>
+            <div class="row-actions">
+              <el-button link type="primary" @click="router.push(`/projects/${row.id}`)">查看</el-button>
+              <el-button link type="primary" @click="router.push(`/projects/${row.id}?tab=customer`)">客户资料</el-button>
+              <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
+              <el-button link type="danger" @click="removeProject(row)">删除</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -438,9 +444,10 @@ function statusMeta(status: ProjectStatus) {
 
 .date-cell {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
   align-items: center;
+  white-space: nowrap;
 }
 
 .delay-flag {
@@ -451,6 +458,18 @@ function statusMeta(status: ProjectStatus) {
   background: rgba(248, 113, 113, 0.12);
   border: 1px solid rgba(248, 113, 113, 0.4);
   border-radius: 2px;
+  white-space: nowrap;
+}
+
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.row-actions :deep(.el-button) {
+  margin-left: 0;
 }
 
 .code-preview {

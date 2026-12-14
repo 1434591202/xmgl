@@ -51,6 +51,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '跟进统筹' },
       },
       {
+        path: 'followups/:id',
+        name: 'followup-detail',
+        component: () => import('@/views/followups/FollowupDetailView.vue'),
+        meta: { title: '跟进详情', activeMenu: '/followups' },
+      },
+      {
         path: 'resources',
         name: 'resources',
         component: () => import('@/views/resources/ResourceListView.vue'),
@@ -105,7 +111,7 @@ const router = createRouter({
   routes,
 })
 
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   const userStore = useUserStore()
 
   if (to.meta.public) {
@@ -114,6 +120,14 @@ router.beforeEach((to) => {
 
   if (!userStore.token) {
     return { path: '/login', query: { redirect: to.fullPath } }
+  }
+
+  if (!userStore.currentUser) {
+    try {
+      await userStore.loadCurrentUser()
+    } catch {
+      return { path: '/login', query: { redirect: to.fullPath } }
+    }
   }
 
   return true

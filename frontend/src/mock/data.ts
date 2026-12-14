@@ -53,6 +53,9 @@ export interface Project {
   code: string
   name: string
   customer: string
+  customerContact: string
+  customerPhone: string
+  customerAddress: string
   category: string
   status: ProjectStatus
   owner: string
@@ -68,6 +71,7 @@ export interface Project {
   maintenanceStart?: string
   maintenanceEnd?: string
   maintenanceNote?: string
+  progressHistory?: ProgressRecord[]
 }
 
 export const PROJECT_STATUS_META: Record<ProjectStatus, { label: string; tag: TagType }> = {
@@ -92,6 +96,9 @@ export const projects = reactive<Project[]>([
     code: 'P2026-001',
     name: '智慧园区综合管理平台',
     customer: '华东智谷集团',
+    customerContact: '张伟',
+    customerPhone: '13800138001',
+    customerAddress: '上海市浦东新区智谷路 88 号',
     category: '平台建设',
     status: 'development',
     owner: '陈默',
@@ -109,6 +116,9 @@ export const projects = reactive<Project[]>([
     code: 'P2026-002',
     name: '医院随访管理系统',
     customer: '市第三人民医院',
+    customerContact: '李静',
+    customerPhone: '13900227312',
+    customerAddress: '本市和平区健康路 12 号',
     category: '系统集成',
     status: 'testing',
     owner: '林晓',
@@ -126,6 +136,9 @@ export const projects = reactive<Project[]>([
     code: 'P2026-003',
     name: '零售会员中台',
     customer: '星野零售',
+    customerContact: '王倩',
+    customerPhone: '13788912045',
+    customerAddress: '杭州市滨江区星光大道 66 号',
     category: '数据中台',
     status: 'development',
     owner: '周凯',
@@ -144,6 +157,9 @@ export const projects = reactive<Project[]>([
     code: 'P2026-004',
     name: '城投资产数字化平台',
     customer: '滨江城投',
+    customerContact: '刘洋',
+    customerPhone: '13655027788',
+    customerAddress: '南京市建邺区滨江大道 200 号',
     category: '平台建设',
     status: 'development',
     owner: '陈默',
@@ -161,6 +177,9 @@ export const projects = reactive<Project[]>([
     code: 'P2026-005',
     name: '政务一网通办门户',
     customer: '区行政审批局',
+    customerContact: '赵敏',
+    customerPhone: '02166881200',
+    customerAddress: '本市政务服务中心 3 号楼',
     category: '运维服务',
     status: 'maintenance',
     owner: '苏芮',
@@ -181,6 +200,9 @@ export const projects = reactive<Project[]>([
     code: 'P2026-006',
     name: '制造执行 MES 看板',
     customer: '恒远制造',
+    customerContact: '孙建国',
+    customerPhone: '13509213344',
+    customerAddress: '苏州市吴中区恒远工业园',
     category: '系统集成',
     status: 'maintenance',
     owner: '周凯',
@@ -201,6 +223,9 @@ export const projects = reactive<Project[]>([
     code: 'P2026-007',
     name: '校园一卡通升级',
     customer: '育才中学',
+    customerContact: '周敏',
+    customerPhone: '05126766889',
+    customerAddress: '苏州市姑苏区育才路 18 号',
     category: '系统集成',
     status: 'delivered',
     owner: '林晓',
@@ -218,6 +243,9 @@ export const projects = reactive<Project[]>([
     code: 'P2026-008',
     name: '供应链协同平台',
     customer: '海拓供应链',
+    customerContact: '吴磊',
+    customerPhone: '18821005566',
+    customerAddress: '宁波市北仑区海拓大厦 9 层',
     category: '平台建设',
     status: 'development',
     owner: '苏芮',
@@ -235,6 +263,9 @@ export const projects = reactive<Project[]>([
     code: 'P2026-009',
     name: '能源能耗监测系统',
     customer: '绿源能源',
+    customerContact: '郑涛',
+    customerPhone: '18677129080',
+    customerAddress: '合肥市高新区绿源产业园',
     category: '数据中台',
     status: 'testing',
     owner: '陈默',
@@ -252,6 +283,9 @@ export const projects = reactive<Project[]>([
     code: 'P2026-010',
     name: '企业知识库问答',
     customer: '集团内部',
+    customerContact: '林晓',
+    customerPhone: '13800001010',
+    customerAddress: '集团总部 6 层信息中心',
     category: '移动应用',
     status: 'development',
     owner: '林晓',
@@ -269,6 +303,9 @@ export const projects = reactive<Project[]>([
     code: 'P2026-011',
     name: '药店连锁收银中台',
     customer: '康泽医药',
+    customerContact: '陈雪',
+    customerPhone: '13911886622',
+    customerAddress: '广州市天河区康泽大厦 12 层',
     category: '系统集成',
     status: 'maintenance',
     owner: '周凯',
@@ -289,6 +326,9 @@ export const projects = reactive<Project[]>([
     code: 'P2026-012',
     name: '文旅票务小程序',
     customer: '山水文旅',
+    customerContact: '何文',
+    customerPhone: '13755663300',
+    customerAddress: '成都市武侯区山水文旅中心',
     category: '移动应用',
     status: 'paused',
     owner: '苏芮',
@@ -323,6 +363,9 @@ export interface ProgressRecord {
 }
 
 export function projectProgressHistory(project: Project): ProgressRecord[] {
+  if (project.progressHistory?.length) {
+    return project.progressHistory
+  }
   const notes = ['完成需求评审与原型确认', '核心模块开发完成', '联调与内部验收', '当前最新进度']
   const ratios = [0.22, 0.52, 0.8, 1]
   const span = Math.max(20, Math.round((project.progress / 100) * 90))
@@ -387,6 +430,7 @@ export interface Followup {
   customer: string
   contact: string
   contactPhone: string
+  customerAddress: string
   owner: string
   devStartDate: string
   expectedSignDate: string
@@ -419,6 +463,7 @@ export const followups = reactive<Followup[]>([
     customer: '江南水务',
     contact: '张工',
     contactPhone: '138****2046',
+    customerAddress: '杭州市西湖区江南水务大厦 8 层',
     owner: '林晓',
     devStartDate: shiftDate(-40),
     expectedSignDate: shiftDate(15),
@@ -464,6 +509,7 @@ export const followups = reactive<Followup[]>([
     customer: '和顺物业',
     contact: '李经理',
     contactPhone: '139****8812',
+    customerAddress: '本市和顺路 66 号和顺物业服务中心',
     owner: '苏芮',
     devStartDate: shiftDate(-26),
     expectedSignDate: shiftDate(5),
@@ -500,6 +546,7 @@ export const followups = reactive<Followup[]>([
     customer: '星野零售',
     contact: '周女士',
     contactPhone: '137****6630',
+    customerAddress: '杭州市滨江区星光大道 66 号',
     owner: '周凯',
     devStartDate: shiftDate(-72),
     expectedSignDate: shiftDate(-20),
@@ -546,6 +593,7 @@ export const followups = reactive<Followup[]>([
     customer: '顺捷物流',
     contact: '王队长',
     contactPhone: '136****4471',
+    customerAddress: '宁波市鄞州区顺捷物流园 3 号库',
     owner: '赵磊',
     devStartDate: shiftDate(-60),
     expectedSignDate: shiftDate(-8),
@@ -582,6 +630,7 @@ export const followups = reactive<Followup[]>([
     customer: '颐和养老',
     contact: '刘主任',
     contactPhone: '135****9903',
+    customerAddress: '本市颐和路 18 号颐和养老院',
     owner: '林晓',
     devStartDate: shiftDate(-48),
     expectedSignDate: shiftDate(21),
@@ -627,6 +676,7 @@ export const followups = reactive<Followup[]>([
     customer: '沃野农业',
     contact: '陈场长',
     contactPhone: '133****1178',
+    customerAddress: '潍坊市寒亭区沃野农业示范园',
     owner: '苏芮',
     devStartDate: shiftDate(-15),
     expectedSignDate: shiftDate(-4),
