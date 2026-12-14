@@ -86,6 +86,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/system/OperationLogView.vue'),
         meta: { title: '操作日志' },
       },
+      {
+        path: 'system/config',
+        name: 'system-config',
+        component: () => import('@/views/system/SystemConfigView.vue'),
+        meta: { title: '系统配置' },
+      },
     ],
   },
   {

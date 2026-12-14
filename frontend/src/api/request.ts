@@ -32,10 +32,11 @@ service.interceptors.response.use(
       localStorage.removeItem(TOKEN_KEY)
       if (window.location.pathname !== '/login') {
         window.location.href = '/login'
+        return Promise.reject(new Error(message))
       }
-    } else {
-      ElMessage.error(message)
     }
+
+    ElMessage.error(message || '请求失败，请稍后重试')
 
     return Promise.reject(new Error(message))
   },

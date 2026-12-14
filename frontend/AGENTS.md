@@ -17,6 +17,17 @@
 - 不要在前端代码中保存密钥，也不要提交环境相关凭据。开发时通过 Vite 的 `/api` 代理访问后端，不要在代码中写死生产环境地址。
 - 使用 Vue 默认插值展示用户输入内容；不要对不可信内容使用 `v-html`。
 
+## 主题规范
+
+- 系统提供暗色（默认）和亮色两种主题，通过 `<html>` 上的 `.dark` / `.light` 类切换。切换入口在 `src/layouts/DefaultLayout.vue` 顶栏，状态由 `src/composables/useTheme.ts` 管理，选择保存在 `localStorage` 的 `projectos_theme` 键；应用启动时调用 `initTheme()` 应用主题，避免首屏闪烁。
+- 页面颜色必须使用 `src/styles/index.scss` 中定义的主题变量，不要在组件样式中写死暗色专用色值：
+  - 文字：`--app-text-strong`（标题/强调）、`--app-text-body`（正文）、`--app-text-muted`（次要）、`--app-text`
+  - 强调文字：`--app-accent-text`、`--app-danger-text`、`--app-warn-text`、`--app-success-text`
+  - 表面与边框：`--app-surface-1`（弱底）、`--app-surface-2`（强底/悬停）、`--app-border-soft`（弱边框）、`--app-line`
+  - 面板与光效：`--app-panel-bg`、`--app-panel-shadow`、`--app-glow-text`
+- `rgba(34, 211, 238, ...)` 等品牌强调色、进度条渐变和状态圆点可在两套主题中保留；新增页面或组件需同时检查亮色与暗色下的文字对比度和边框可见性。
+- 登录页固定为暗色品牌视觉，不随主题切换，通过 `.login-page` 上的局部变量覆盖实现；其他页面不得绕过主题变量自行固定暗色。
+
 ## 目录约定
 
 - `src/views`：按功能组织的路由页面。

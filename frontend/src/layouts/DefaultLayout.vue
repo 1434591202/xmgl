@@ -4,10 +4,12 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { useClock } from '@/composables/useClock'
+import { useTheme } from '@/composables/useTheme'
 
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
+const { theme, toggle: toggleTheme } = useTheme()
 
 const activeMenu = computed(() => (route.meta.activeMenu as string | undefined) ?? route.path)
 const pageTitle = computed(() => (route.meta.title as string | undefined) ?? '')
@@ -74,6 +76,7 @@ async function handleUserCommand(command: string) {
           <el-menu-item index="/system/roles">角色与权限</el-menu-item>
           <el-menu-item index="/system/mcp-tokens">MCP Token</el-menu-item>
           <el-menu-item index="/system/operation-logs">操作日志</el-menu-item>
+          <el-menu-item index="/system/config">系统配置</el-menu-item>
         </el-sub-menu>
       </el-menu>
 
@@ -90,6 +93,14 @@ async function handleUserCommand(command: string) {
           <span class="page-title">{{ pageTitle }}</span>
         </div>
         <div class="header-right">
+          <el-tooltip :content="theme === 'dark' ? '切换到亮色主题' : '切换到暗色主题'" placement="bottom">
+            <button class="theme-toggle" type="button" aria-label="切换主题" @click="toggleTheme">
+              <el-icon>
+                <Sunny v-if="theme === 'dark'" />
+                <Moon v-else />
+              </el-icon>
+            </button>
+          </el-tooltip>
           <span class="header-clock mono">{{ clock }}</span>
           <el-dropdown @command="handleUserCommand">
             <span class="user-entry">
@@ -107,7 +118,7 @@ async function handleUserCommand(command: string) {
       </el-header>
 
       <el-main class="layout-main">
-        <router-view />
+        <router-view :key="route.path" />
       </el-main>
     </el-container>
   </el-container>
@@ -121,8 +132,9 @@ async function handleUserCommand(command: string) {
 .layout-aside {
   display: flex;
   flex-direction: column;
-  background: linear-gradient(180deg, #070e19 0%, #050a13 100%);
+  background: var(--app-aside-bg);
   border-right: 1px solid var(--app-line);
+  transition: background 0.25s ease;
 }
 
 .aside-brand {
@@ -131,7 +143,7 @@ async function handleUserCommand(command: string) {
   gap: 10px;
   height: 62px;
   padding: 0 18px;
-  border-bottom: 1px solid rgba(120, 200, 235, 0.1);
+  border-bottom: 1px solid var(--app-border-soft);
 }
 
 .brand-mark {
@@ -153,7 +165,7 @@ async function handleUserCommand(command: string) {
   display: block;
   font-size: 14px;
   letter-spacing: 2.5px;
-  color: #eaf6ff;
+  color: var(--app-text-strong);
 }
 
 .brand-text strong b {
@@ -163,8 +175,8 @@ async function handleUserCommand(command: string) {
 .brand-text small {
   display: block;
   margin-top: 1px;
-  font-size: 9px;
-  letter-spacing: 1.8px;
+  font-size: 10px;
+  letter-spacing: 1.5px;
   color: var(--app-text-muted);
 }
 
@@ -174,9 +186,9 @@ async function handleUserCommand(command: string) {
   overflow-y: auto;
   border-right: none;
   --el-menu-bg-color: transparent;
-  --el-menu-text-color: #8fa3ba;
+  --el-menu-text-color: var(--app-text-muted);
   --el-menu-active-color: var(--app-accent);
-  --el-menu-hover-bg-color: rgba(34, 211, 238, 0.08);
+  --el-menu-hover-bg-color: var(--app-surface-2);
   --el-menu-item-height: 42px;
   --el-menu-sub-item-height: 38px;
 }
@@ -187,13 +199,13 @@ async function handleUserCommand(command: string) {
   line-height: 42px;
   margin-bottom: 2px;
   border-radius: 4px;
-  font-size: 13.5px;
+  font-size: 13px;
   letter-spacing: 0.5px;
 }
 
 .aside-menu :deep(.el-menu-item.is-active) {
-  color: #eafcff;
-  background: linear-gradient(90deg, rgba(34, 211, 238, 0.2), rgba(34, 211, 238, 0.02));
+  color: var(--app-text-strong);
+  background: linear-gradient(90deg, var(--app-surface-2), transparent);
   box-shadow: inset 2px 0 0 var(--app-accent);
 }
 
@@ -204,11 +216,11 @@ async function handleUserCommand(command: string) {
 .aside-menu :deep(.el-menu--inline .el-menu-item) {
   padding-left: 46px !important;
   font-size: 13px;
-  color: #7d90a8;
+  color: var(--app-text-muted);
 }
 
 .aside-menu :deep(.el-menu--inline .el-menu-item.is-active) {
-  color: #eafcff;
+  color: var(--app-text-strong);
 }
 
 .aside-meta {
@@ -216,10 +228,10 @@ async function handleUserCommand(command: string) {
   align-items: center;
   gap: 8px;
   padding: 14px 18px;
-  font-size: 10px;
-  letter-spacing: 1.5px;
-  color: rgba(125, 144, 168, 0.7);
-  border-top: 1px solid rgba(120, 200, 235, 0.08);
+  font-size: 11px;
+  letter-spacing: 1.4px;
+  color: var(--app-text-muted);
+  border-top: 1px solid var(--app-border-soft);
 }
 
 .status-dot {
@@ -240,7 +252,7 @@ async function handleUserCommand(command: string) {
   justify-content: space-between;
   height: 62px;
   padding: 0 24px;
-  background: rgba(6, 12, 22, 0.72);
+  background: var(--app-header-bg);
   border-bottom: 1px solid var(--app-line);
   backdrop-filter: blur(10px);
 }
@@ -261,18 +273,42 @@ async function handleUserCommand(command: string) {
   font-size: 15px;
   font-weight: 600;
   letter-spacing: 1px;
-  color: #eaf6ff;
+  color: var(--app-text-strong);
 }
 
 .header-right {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 16px;
+}
+
+.theme-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  font-size: 15px;
+  color: var(--app-text-muted);
+  cursor: pointer;
+  background: var(--app-surface-1);
+  border: 1px solid var(--app-line);
+  border-radius: 4px;
+  transition:
+    color 0.2s ease,
+    border-color 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.theme-toggle:hover {
+  color: var(--app-accent);
+  background: var(--app-surface-2);
+  border-color: var(--app-line-strong);
 }
 
 .header-clock {
-  font-size: 11px;
-  letter-spacing: 1px;
+  font-size: 12px;
+  letter-spacing: 0.5px;
   color: var(--app-text-muted);
 }
 
@@ -281,7 +317,7 @@ async function handleUserCommand(command: string) {
   align-items: center;
   gap: 8px;
   cursor: pointer;
-  color: #c7d7e8;
+  color: var(--app-text-body);
   font-size: 13px;
 }
 
@@ -320,6 +356,12 @@ async function handleUserCommand(command: string) {
   .aside-menu :deep(.el-sub-menu__icon-arrow),
   .aside-meta {
     display: none;
+  }
+
+  .layout-header {
+    padding: 0 16px;
+    background: var(--app-header-bg);
+    backdrop-filter: none;
   }
 
   .header-clock {

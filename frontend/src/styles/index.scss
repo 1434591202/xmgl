@@ -1,4 +1,4 @@
-// ProjectOS 深色科技风主题令牌
+// ProjectOS 主题令牌：暗色（默认）与亮色双主题
 html.dark {
   color-scheme: dark;
 
@@ -9,10 +9,29 @@ html.dark {
   --app-line: rgba(120, 200, 235, 0.14);
   --app-line-strong: rgba(34, 211, 238, 0.32);
   --app-text: #e7f1fb;
-  --app-text-muted: #7d90a8;
+  --app-text-muted: #93a8bf;
+  --app-text-strong: #eafcff;
+  --app-text-body: #c7d7e8;
   --app-accent: #22d3ee;
   --app-accent-2: #3b82f6;
+  --app-accent-text: #9adff0;
   --app-warn: #f5a524;
+  --app-warn-text: #ffd9a1;
+  --app-danger-text: #ffb4a8;
+  --app-success-text: #8ef0c8;
+  --app-surface-1: rgba(120, 200, 235, 0.04);
+  --app-surface-2: rgba(120, 200, 235, 0.07);
+  --app-border-soft: rgba(120, 200, 235, 0.12);
+  --app-grid-line: rgba(120, 200, 235, 0.035);
+  --app-panel-bg: linear-gradient(160deg, rgba(14, 26, 43, 0.92), rgba(7, 13, 24, 0.94));
+  --app-panel-shadow:
+    0 24px 60px -32px rgba(0, 0, 0, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  --app-glow-text: 0 0 18px rgba(34, 211, 238, 0.32);
+  --app-header-bg: rgba(6, 12, 22, 0.72);
+  --app-aside-bg: linear-gradient(180deg, #070e19 0%, #050a13 100%);
+  --app-scrollbar: rgba(120, 200, 235, 0.18);
+  --app-scrollbar-hover: rgba(120, 200, 235, 0.32);
 
   // Element Plus 主色与深色场景下的派生色
   --el-color-primary: #22d3ee;
@@ -28,7 +47,7 @@ html.dark {
   --el-bg-color-overlay: #0e1a2b;
   --el-text-color-primary: #e7f1fb;
   --el-text-color-regular: #b7c6d8;
-  --el-text-color-secondary: #7d90a8;
+  --el-text-color-secondary: #93a8bf;
   --el-border-color: rgba(120, 200, 235, 0.18);
   --el-border-color-light: rgba(120, 200, 235, 0.14);
   --el-border-color-lighter: rgba(120, 200, 235, 0.1);
@@ -36,6 +55,63 @@ html.dark {
   --el-fill-color-light: rgba(120, 200, 235, 0.06);
   --el-fill-color: rgba(120, 200, 235, 0.08);
   --el-mask-color: rgba(3, 8, 15, 0.75);
+}
+
+html.light {
+  color-scheme: light;
+
+  --app-bg: #edf2f8;
+  --app-bg-soft: #f5f8fc;
+  --app-panel: #ffffff;
+  --app-panel-strong: #ffffff;
+  --app-line: rgba(23, 62, 105, 0.16);
+  --app-line-strong: rgba(8, 145, 178, 0.4);
+  --app-text: #1a2b40;
+  --app-text-muted: #5c6f86;
+  --app-text-strong: #10233a;
+  --app-text-body: #33475e;
+  --app-accent: #0891b2;
+  --app-accent-2: #2563eb;
+  --app-accent-text: #0e7490;
+  --app-warn: #b45309;
+  --app-warn-text: #b45309;
+  --app-danger-text: #b91c1c;
+  --app-success-text: #047857;
+  --app-surface-1: rgba(16, 60, 110, 0.04);
+  --app-surface-2: rgba(16, 60, 110, 0.07);
+  --app-border-soft: rgba(23, 62, 105, 0.12);
+  --app-grid-line: rgba(23, 62, 105, 0.05);
+  --app-panel-bg: linear-gradient(160deg, #ffffff, #f7fafd);
+  --app-panel-shadow:
+    0 18px 40px -30px rgba(15, 40, 70, 0.35),
+    0 1px 2px rgba(15, 40, 70, 0.06);
+  --app-glow-text: 0 0 18px rgba(8, 145, 178, 0.16);
+  --app-header-bg: rgba(255, 255, 255, 0.86);
+  --app-aside-bg: linear-gradient(180deg, #f8fbfe 0%, #eef3f9 100%);
+  --app-scrollbar: rgba(23, 62, 105, 0.2);
+  --app-scrollbar-hover: rgba(23, 62, 105, 0.34);
+
+  --el-color-primary: #0891b2;
+  --el-color-primary-light-3: #3ba9c3;
+  --el-color-primary-light-5: #6fc1d3;
+  --el-color-primary-light-7: #a3d8e3;
+  --el-color-primary-light-8: #bde2ea;
+  --el-color-primary-light-9: #e6f5f9;
+  --el-color-primary-dark-2: #067a95;
+
+  --el-bg-color: #ffffff;
+  --el-bg-color-page: #edf2f8;
+  --el-bg-color-overlay: #ffffff;
+  --el-text-color-primary: #1a2b40;
+  --el-text-color-regular: #33475e;
+  --el-text-color-secondary: #5c6f86;
+  --el-border-color: rgba(23, 62, 105, 0.2);
+  --el-border-color-light: rgba(23, 62, 105, 0.15);
+  --el-border-color-lighter: rgba(23, 62, 105, 0.1);
+  --el-fill-color-blank: #ffffff;
+  --el-fill-color-light: rgba(16, 60, 110, 0.05);
+  --el-fill-color: rgba(16, 60, 110, 0.07);
+  --el-mask-color: rgba(15, 30, 50, 0.35);
 }
 
 * {
@@ -57,10 +133,9 @@ body {
   background-color: var(--app-bg);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
-  background-image:
-    linear-gradient(rgba(120, 200, 235, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(120, 200, 235, 0.035) 1px, transparent 1px);
-  background-size: 64px 64px;
+  transition:
+    background-color 0.25s ease,
+    color 0.25s ease;
 }
 
 a {
@@ -74,12 +149,10 @@ a {
 
 .panel {
   position: relative;
-  background: linear-gradient(160deg, rgba(14, 26, 43, 0.92), rgba(7, 13, 24, 0.94));
+  background: var(--app-panel-bg);
   border: 1px solid var(--app-line);
   border-radius: 6px;
-  box-shadow:
-    0 24px 60px -32px rgba(0, 0, 0, 0.9),
-    inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  box-shadow: var(--app-panel-shadow);
 }
 
 ::-webkit-scrollbar {
@@ -92,10 +165,10 @@ a {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(120, 200, 235, 0.18);
+  background: var(--app-scrollbar);
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(120, 200, 235, 0.32);
+  background: var(--app-scrollbar-hover);
 }

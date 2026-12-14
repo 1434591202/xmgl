@@ -1,10 +1,480 @@
 <script setup lang="ts">
-import PagePlaceholder from '@/components/PagePlaceholder.vue'
+import { computed, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+import {
+  PROJECT_CATEGORIES,
+  PROJECT_OWNERS,
+  PROJECT_STATUS_META,
+  TEAM_MEMBERS,
+  isDelayed,
+  nextProjectCode,
+  projectStats,
+  projects,
+  shiftDate,
+  todayText,
+  type Project,
+  type ProjectStatus,
+} from '@/mock/data'
+
+const router = useRouter()
+const heroTitle = '项目台账'
+
+const stats = projectStats()
+const statusOptions = Object.entries(PROJECT_STATUS_META).map(([value, meta]) => ({
+  value: value as ProjectStatus,
+  label: meta.label,
+}))
+
+const keyword = ref('')
+const statusFilter = ref<'all' | ProjectStatus>('all')
+const ownerFilter = ref('all')
+const categoryFilter = ref('all')
+const page = ref(1)
+const pageSize = 8
+
+const filtered = computed(() => {
+  const text = keyword.value.trim().toLowerCase()
+  return projects.filter((item) => {
+    if (text) {
+      const hit = [item.code, item.name, item.customer].some((field) => field.toLowerCase().includes(text))
+      if (!hit) {
+        return false
+      }
+    }
+    if (statusFilter.value !== 'all' && item.status !== statusFilter.value) {
+      return false
+    }
+    if (ownerFilter.value !== 'all' && item.owner !== ownerFilter.value) {
+      return false
+    }
+    if (categoryFilter.value !== 'all' && item.category !== categoryFilter.value) {
+      return false
+    }
+    return true
+  })
+})
+
+const paged = computed(() => {
+  const start = (page.value - 1) * pageSize
+  return filtered.value.slice(start, start + pageSize)
+})
+
+watch([keyword, statusFilter, ownerFilter, categoryFilter], () => {
+  page.value = 1
+})
+
+function resetFilters() {
+  keyword.value = ''
+  statusFilter.value = 'all'
+  ownerFilter.value = 'all'
+  categoryFilter.value = 'all'
+}
+
+/* ---------------- 新增 / 编辑 ---------------- */
+
+interface ProjectForm {
+  name: string
+  customer: string
+  category: string
+  status: ProjectStatus
+  owner: string
+  members: string[]
+  startDate: string
+  expectedDate: string
+  progress: number
+  zentaoUrl: string
+  remark: string
+}
+
+const dialogVisible = ref(false)
+const editingId = ref<number | null>(null)
+const submitting = ref(false)
+const formRef = ref<FormInstance>()
+
+const form = reactive<ProjectForm>({
+  name: '',
+  customer: '',
+  category: PROJECT_CATEGORIES[0],
+  status: 'development',
+  owner: PROJECT_OWNERS[0],
+  members: [],
+  startDate: todayText(),
+  expectedDate: shiftDate(90),
+  progress: 0,
+  zentaoUrl: '',
+  remark: '',
+})
+
+const rules: FormRules<ProjectForm> = {
+  name: [{ required: true, message: '请输入项目名称', trigger: 'blur' }],
+  customer: [{ required: true, message: '请输入客户名称', trigger: 'blur' }],
+  owner: [{ required: true, message: '请选择项目负责人', trigger: 'change' }],
+  startDate: [{ required: true, message: '请选择开始时间', trigger: 'change' }],
+}
+
+const dialogTitle = computed(() => (editingId.value ? '编辑项目' : '新增项目'))
+const codePreview = computed(() => {
+  if (editingId.value) {
+    return projects.find((item) => item.id === editingId.value)?.code ?? ''
+  }
+  return nextProjectCode()
+})
+
+function openCreate() {
+  editingId.value = null
+  Object.assign(form, {
+    name: '',
+    customer: '',
+    category: PROJECT_CATEGORIES[0],
+    status: 'development' as ProjectStatus,
+    owner: PROJECT_OWNERS[0],
+    members: [] as string[],
+    startDate: todayText(),
+    expectedDate: shiftDate(90),
+    progress: 0,
+    zentaoUrl: '',
+    remark: '',
+  })
+  dialogVisible.value = true
+  formRef.value?.clearValidate()
+}
+
+function openEdit(row: Project) {
+  editingId.value = row.id
+  Object.assign(form, {
+    name: row.name,
+    customer: row.customer,
+    category: row.category,
+    status: row.status,
+    owner: row.owner,
+    members: [...row.members],
+    startDate: row.startDate,
+    expectedDate: row.expectedDate ?? '',
+    progress: row.progress,
+    zentaoUrl: row.zentaoUrl,
+    remark: row.remark,
+  })
+  dialogVisible.value = true
+  formRef.value?.clearValidate()
+}
+
+async function submitForm() {
+  const valid = await formRef.value?.validate().catch(() => false)
+  if (!valid) {
+    return
+  }
+
+  submitting.value = true
+  try {
+    if (editingId.value) {
+      const target = projects.find((item) => item.id === editingId.value)
+      if (target) {
+        Object.assign(target, {
+          ...form,
+          expectedDate: form.expectedDate || null,
+        })
+      }
+      ElMessage.success('项目已更新（示例数据）')
+    } else {
+      const id = projects.reduce((max, item) => Math.max(max, item.id), 0) + 1
+      projects.unshift({
+        id,
+        code: nextProjectCode(),
+        name: form.name,
+        customer: form.customer,
+        category: form.category,
+        status: form.status,
+        owner: form.owner,
+        members: form.members.length ? form.members : [form.owner],
+        startDate: form.startDate,
+        expectedDate: form.expectedDate || null,
+        actualDate: null,
+        progress: form.progress,
+        zentaoUrl: form.zentaoUrl,
+        remark: form.remark,
+        createdAt: todayText(),
+      })
+      ElMessage.success('项目已创建（示例数据）')
+      page.value = 1
+    }
+    dialogVisible.value = false
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function removeProject(row: Project) {
+  try {
+    await ElMessageBox.confirm(`确认删除项目「${row.name}」？示例环境仅从当前列表移除。`, '删除项目', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+    })
+  } catch {
+    return
+  }
+  const index = projects.findIndex((item) => item.id === row.id)
+  if (index >= 0) {
+    projects.splice(index, 1)
+  }
+  ElMessage.success('项目已删除（示例数据）')
+}
+
+function handleExport() {
+  ElMessage.success(`已生成 ${filtered.value.length} 条项目导出任务（示例）`)
+}
+
+function statusMeta(status: ProjectStatus) {
+  return PROJECT_STATUS_META[status]
+}
 </script>
 
 <template>
-  <PagePlaceholder
-    title="项目管理"
-    description="项目列表：分页排序、项目编号/名称/客户搜索、状态与负责人筛选，以及新增、编辑、删除与导出。"
-  />
+  <div class="page">
+    <section class="panel page-hero">
+      <div class="hero-main">
+        <p class="hero-kicker mono">PROJECT LEDGER · 示例数据</p>
+        <h1 class="hero-title">{{ heroTitle }}</h1>
+        <p class="hero-desc">维护项目编号、客户、负责人、进度与交付时间；支持搜索、筛选、增删改与导出入口。</p>
+        <div class="hero-meta">
+          <span>全部 {{ stats.total }}</span>
+          <span class="hero-divider"></span>
+          <span>开发 / 测试 {{ stats.development }}</span>
+          <span class="hero-divider"></span>
+          <span>维护中 {{ stats.maintenance }}</span>
+          <span class="hero-divider"></span>
+          <span class="text-warn">延期 {{ stats.delayed }}</span>
+        </div>
+      </div>
+      <div class="hero-actions">
+        <el-button type="primary" @click="openCreate">新增项目</el-button>
+        <el-button plain @click="handleExport">导出</el-button>
+      </div>
+    </section>
+
+    <section class="panel list-panel">
+      <div class="toolbar">
+        <div class="toolbar-left">
+          <el-input v-model="keyword" class="toolbar-search" placeholder="搜索编号 / 名称 / 客户" clearable />
+          <el-select v-model="statusFilter" placeholder="项目状态">
+            <el-option label="全部状态" value="all" />
+            <el-option v-for="item in statusOptions" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
+          <el-select v-model="ownerFilter" placeholder="负责人">
+            <el-option label="全部负责人" value="all" />
+            <el-option v-for="owner in PROJECT_OWNERS" :key="owner" :label="owner" :value="owner" />
+          </el-select>
+          <el-select v-model="categoryFilter" placeholder="项目分类">
+            <el-option label="全部分类" value="all" />
+            <el-option v-for="category in PROJECT_CATEGORIES" :key="category" :label="category" :value="category" />
+          </el-select>
+          <el-button text @click="resetFilters">重置</el-button>
+        </div>
+        <div class="toolbar-right">
+          <span class="panel-tag mono">TOTAL {{ filtered.length }}</span>
+        </div>
+      </div>
+
+      <el-table :data="paged" empty-text="暂无项目数据">
+        <el-table-column prop="code" label="项目编号" width="118">
+          <template #default="{ row }">
+            <span class="num text-accent">{{ row.code }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="项目名称" min-width="190">
+          <template #default="{ row }">
+            <span class="cell-link" @click="router.push(`/projects/${row.id}`)">{{ row.name }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="customer" label="客户名称" min-width="150" show-overflow-tooltip />
+        <el-table-column prop="category" label="分类" width="106" />
+        <el-table-column label="状态" width="96">
+          <template #default="{ row }">
+            <el-tag :type="statusMeta(row.status).tag" size="small" effect="plain">
+              {{ statusMeta(row.status).label }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="owner" label="负责人" width="86" />
+        <el-table-column label="进度" width="142">
+          <template #default="{ row }">
+            <div class="table-progress">
+              <div class="progress-track">
+                <div class="progress-fill" :style="{ width: `${row.progress}%` }"></div>
+              </div>
+              <span class="num">{{ row.progress }}%</span>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="预计交付" width="140">
+          <template #default="{ row }">
+            <div v-if="row.expectedDate" class="date-cell">
+              <span class="num">{{ row.expectedDate }}</span>
+              <span v-if="isDelayed(row)" class="delay-flag">延期</span>
+            </div>
+            <span v-else class="text-muted">未设置</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="168" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="router.push(`/projects/${row.id}`)">查看</el-button>
+            <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
+            <el-button link type="danger" @click="removeProject(row)">删除</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <div class="table-foot">
+        <el-pagination
+          v-model:current-page="page"
+          :page-size="pageSize"
+          :total="filtered.length"
+          layout="total, prev, pager, next"
+          background
+        />
+      </div>
+    </section>
+
+    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="680px" append-to-body destroy-on-close>
+      <div class="code-preview mono">项目编号 <b>{{ codePreview }}</b> · 系统自动生成</div>
+      <el-form ref="formRef" :model="form" :rules="rules" label-position="top">
+        <div class="form-grid">
+          <el-form-item label="项目名称" prop="name">
+            <el-input v-model="form.name" placeholder="请输入项目名称" />
+          </el-form-item>
+          <el-form-item label="客户名称" prop="customer">
+            <el-input v-model="form.customer" placeholder="请输入客户名称" />
+          </el-form-item>
+          <el-form-item label="项目分类">
+            <el-select v-model="form.category" style="width: 100%">
+              <el-option v-for="category in PROJECT_CATEGORIES" :key="category" :label="category" :value="category" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="项目状态">
+            <el-select v-model="form.status" style="width: 100%">
+              <el-option
+                v-for="item in statusOptions"
+                :key="item.value"
+                :label="item.label"
+                :value="item.value"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="项目负责人" prop="owner">
+            <el-select v-model="form.owner" style="width: 100%">
+              <el-option v-for="owner in PROJECT_OWNERS" :key="owner" :label="owner" :value="owner" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="项目成员">
+            <el-select v-model="form.members" multiple style="width: 100%" placeholder="可多选">
+              <el-option v-for="member in TEAM_MEMBERS" :key="member" :label="member" :value="member" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="开始时间" prop="startDate">
+            <el-date-picker
+              v-model="form.startDate"
+              type="date"
+              value-format="YYYY-MM-DD"
+              placeholder="选择开始时间"
+              style="width: 100%"
+            />
+          </el-form-item>
+          <el-form-item label="预计交付时间">
+            <el-date-picker
+              v-model="form.expectedDate"
+              type="date"
+              value-format="YYYY-MM-DD"
+              placeholder="可留空"
+              style="width: 100%"
+            />
+          </el-form-item>
+          <el-form-item label="项目进度">
+            <el-input-number v-model="form.progress" :min="0" :max="100" :step="5" style="width: 100%" />
+          </el-form-item>
+          <el-form-item label="禅道地址">
+            <el-input v-model="form.zentaoUrl" placeholder="https://zentao.example.com/..." />
+          </el-form-item>
+          <el-form-item label="项目备注" class="span-2">
+            <el-input v-model="form.remark" type="textarea" :rows="3" placeholder="补充交付范围、风险或依赖说明" />
+          </el-form-item>
+        </div>
+      </el-form>
+      <template #footer>
+        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitForm">保存</el-button>
+      </template>
+    </el-dialog>
+  </div>
 </template>
+
+<style scoped>
+.hero-main {
+  min-width: 0;
+  flex: 1 1 560px;
+}
+
+.hero-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.table-progress {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.table-progress .progress-track {
+  flex: 1;
+}
+
+.table-progress .num {
+  font-size: 12px;
+  color: var(--app-accent-text);
+}
+
+.date-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.delay-flag {
+  padding: 0 6px;
+  font-size: 11px;
+  line-height: 17px;
+  color: var(--app-danger-text);
+  background: rgba(248, 113, 113, 0.12);
+  border: 1px solid rgba(248, 113, 113, 0.4);
+  border-radius: 2px;
+}
+
+.code-preview {
+  margin-bottom: 14px;
+  padding: 9px 12px;
+  font-size: 12px;
+  color: var(--app-text-muted);
+  background: rgba(34, 211, 238, 0.06);
+  border: 1px dashed rgba(34, 211, 238, 0.24);
+  border-radius: 4px;
+}
+
+.code-preview b {
+  color: var(--app-accent);
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .hero-actions {
+    width: 100%;
+  }
+
+  .hero-actions .el-button {
+    flex: 1;
+  }
+}
+</style>

@@ -13,6 +13,7 @@ const { time: clock } = useClock()
 
 const formRef = ref<FormInstance>()
 const loading = ref(false)
+const errorMessage = ref('')
 
 const form = reactive({
   username: '',
@@ -52,6 +53,10 @@ onBeforeUnmount(() => {
   window.clearInterval(decodeTimer)
 })
 
+function clearError() {
+  errorMessage.value = ''
+}
+
 async function handleSubmit() {
   const valid = await formRef.value?.validate().catch(() => false)
   if (!valid) {
@@ -59,12 +64,14 @@ async function handleSubmit() {
   }
 
   loading.value = true
+  errorMessage.value = ''
   try {
     await userStore.login({ username: form.username, password: form.password })
     const redirect = route.query.redirect as string | undefined
     router.push(redirect || '/dashboard')
-  } catch {
-    // 错误提示已由请求拦截器统一处理
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error && error.message ? error.message : '登录失败，请检查账号或密码'
   } finally {
     loading.value = false
   }
@@ -141,7 +148,13 @@ async function handleSubmit() {
           @keyup.enter="handleSubmit"
         >
           <el-form-item label="账号" prop="username">
-            <el-input v-model="form.username" placeholder="请输入账号" :prefix-icon="'User'" autocomplete="username" />
+            <el-input
+              v-model="form.username"
+              placeholder="请输入账号"
+              :prefix-icon="'User'"
+              autocomplete="username"
+              @input="clearError"
+            />
           </el-form-item>
           <el-form-item label="密码" prop="password">
             <el-input
@@ -151,8 +164,14 @@ async function handleSubmit() {
               show-password
               :prefix-icon="'Lock'"
               autocomplete="current-password"
+              @input="clearError"
             />
           </el-form-item>
+
+          <div v-if="errorMessage" class="login-error" role="alert">
+            <el-icon><WarningFilled /></el-icon>
+            <span>{{ errorMessage }}</span>
+          </div>
 
           <el-button type="primary" class="login-button" :loading="loading" @click="handleSubmit">
             {{ loading ? '正在验证' : '登录' }}
@@ -180,6 +199,30 @@ async function handleSubmit() {
   min-height: 100vh;
   padding: 48px 0 80px;
   overflow: hidden;
+  color-scheme: dark;
+
+  /* 登录页固定暗色视觉，不随系统主题切换 */
+  --app-panel-bg: linear-gradient(160deg, rgba(14, 26, 43, 0.92), rgba(7, 13, 24, 0.94));
+  --app-panel-shadow:
+    0 24px 60px -32px rgba(0, 0, 0, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  --app-bg: #050a13;
+  --app-line: rgba(120, 200, 235, 0.14);
+  --app-text: #e7f1fb;
+  --app-text-muted: #93a8bf;
+  --el-bg-color: #0b1523;
+  --el-bg-color-overlay: #0e1a2b;
+  --el-fill-color-blank: #0b1523;
+  --el-text-color-primary: #e7f1fb;
+  --el-text-color-regular: #b7c6d8;
+  --el-text-color-secondary: #93a8bf;
+  --el-border-color: rgba(120, 200, 235, 0.18);
+  --el-border-color-light: rgba(120, 200, 235, 0.14);
+  --el-border-color-lighter: rgba(120, 200, 235, 0.1);
+  --el-fill-color-light: rgba(120, 200, 235, 0.06);
+  --el-fill-color: rgba(120, 200, 235, 0.08);
+  --el-mask-color: rgba(3, 8, 15, 0.75);
+
   background:
     radial-gradient(1100px 560px at 12% 8%, rgba(34, 211, 238, 0.1), transparent 62%),
     radial-gradient(900px 520px at 88% 92%, rgba(59, 130, 246, 0.12), transparent 62%),
@@ -610,6 +653,27 @@ async function handleSubmit() {
 
 .login-form :deep(.el-input__prefix) {
   color: rgba(125, 144, 168, 0.9);
+}
+
+.login-error {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 2px 0 10px;
+  padding: 9px 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #ffb4a8;
+  background: rgba(248, 113, 113, 0.1);
+  border: 1px solid rgba(248, 113, 113, 0.42);
+  border-radius: 6px;
+}
+
+.login-error .el-icon {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  font-size: 14px;
+  color: #f87171;
 }
 
 .login-button {
