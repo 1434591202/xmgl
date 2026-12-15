@@ -2,11 +2,13 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import { apiRequest, toText } from './client.js'
 
 const server = new McpServer({
   name: 'projectos',
-  version: '1.0.0',
+  version: '1.1.0',
 })
 
 const page = z.coerce.number().int().min(1).optional()
@@ -319,16 +321,137 @@ server.registerTool(
 
 /* ------------------------------- 资源与通知 ------------------------------- */
 
+interface ResourceItem {
+  id: string
+  name: string
+  type: string
+  typeName: string
+  typeId: string
+  projectId: string
+  projectName: string
+  vendor: string
+  purchaseDate: string
+  expireDate: string
+  price: number
+  owner: string
+  ownerId: string
+  renewalStatus: string
+  remark: string
+  remainDays: number | null
+}
+
+interface ResourcePage {
+  list: ResourceItem[]
+  total: number
+  page: number
+  pageSize: number
+}
+
+const resourceRenewalStatus = z
+  .enum(['pending', 'renewed', 'stopped'])
+  .optional()
+  .describe('续费状态：pending 待续费 / renewed 已续费 / stopped 不再续费')
+
+async function fetchResourcePage(tool: string, query: Record<string, unknown>) {
+  return apiRequest<ResourcePage>('GET', '/resources', { tool, query })
+}
+
+/** 按 ID 查找资源：对列表接口分页扫描（后端未提供单条 GET 接口） */
+async function findResource(tool: string, id: string) {
+  for (let current = 1; current <= 1000; current += 1) {
+    const res = await fetchResourcePage(tool, { page: current, pageSize: 200 })
+    const found = (res.list ?? []).find((item) => String(item.id) === id)
+    if (found) {
+      return found
+    }
+    if ((res.list ?? []).length < 200 || current * 200 >= (res.total ?? 0)) {
+      break
+    }
+  }
+  throw new Error(`资源不存在或无权访问：${id}`)
+}
+
+/** 导出用：按筛选条件取全量资源 */
+async function listAllResources(tool: string, query: Record<string, unknown>) {
+  const all: ResourceItem[] = []
+  for (let current = 1; current <= 1000; current += 1) {
+    const res = await fetchResourcePage(tool, { ...query, page: current, pageSize: 200 })
+    const rows = res.list ?? []
+    all.push(...rows)
+    if (rows.length < 200 || all.length >= (res.total ?? 0)) {
+      break
+    }
+  }
+  return all
+}
+
+function csvCell(value: unknown) {
+  const text = value === null || value === undefined ? '' : String(value)
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+}
+
+const renewalLabel: Record<string, string> = {
+  pending: '待续费',
+  renewed: '已续费',
+  stopped: '不再续费',
+}
+
+function resourcesToCsv(list: ResourceItem[]) {
+  const header = [
+    '资源ID',
+    '资源名称',
+    '类型编码',
+    '类型名称',
+    '关联项目名称',
+    '关联项目ID',
+    '供应商',
+    '购买日期',
+    '到期日期',
+    '续费价格',
+    '负责人',
+    '续费状态',
+    '剩余天数',
+    '备注',
+  ]
+  const lines = [header.map(csvCell).join(',')]
+  for (const row of list) {
+    lines.push(
+      [
+        row.id,
+        row.name,
+        row.type,
+        row.typeName,
+        row.projectName,
+        row.projectId,
+        row.vendor,
+        row.purchaseDate,
+        row.expireDate,
+        row.price,
+        row.owner,
+        renewalLabel[row.renewalStatus] ?? row.renewalStatus,
+        row.remainDays,
+        row.remark,
+      ]
+        .map(csvCell)
+        .join(','),
+    )
+  }
+  return `\uFEFF${lines.join('\r\n')}\r\n`
+}
+
 server.registerTool(
   'get_resource_list',
   {
     title: '查询资源台账',
-    description: '分页查询服务器、域名、数据库等资源，可按关键字、类型、项目、续费状态筛选。',
+    description: '分页查询服务器、域名、数据库等资源，可按关键字、类型、项目、续费状态、到期情况、负责人筛选。',
     inputSchema: {
-      keyword: z.string().optional(),
-      type: z.string().optional().describe('资源类型编码，如 server/domain/database'),
-      projectId: z.string().optional(),
+      keyword: z.string().optional().describe('资源名称、供应商、负责人或关联项目关键字'),
+      type: z.string().optional().describe('资源类型编码或名称，如 server/domain/database'),
+      typeId: z.string().optional().describe('资源类型 ID（来自 get_resource_types）'),
+      projectId: z.string().optional().describe('关联项目 ID'),
+      ownerId: z.string().optional().describe('负责人用户 ID'),
       renewalStatus: z.string().optional().describe('pending/renewed/stopped'),
+      expiry: z.enum(['expired', 'soon']).optional().describe('expired 已到期 / soon 30 天内到期'),
       page,
       pageSize,
     },
@@ -350,6 +473,150 @@ server.registerTool(
         query: args,
       }),
     ),
+)
+
+server.registerTool(
+  'get_resource_types',
+  {
+    title: '查询资源类型',
+    description: '查询启用中的资源类型（服务器、域名、数据库等），返回 id、code、name。',
+    inputSchema: {},
+  },
+  async () => toText(await apiRequest('GET', '/resources/types', { tool: 'get_resource_types' })),
+)
+
+server.registerTool(
+  'get_resource_detail',
+  {
+    title: '查询资源详情',
+    description: '按资源 ID 查询单条资源的完整资料。',
+    inputSchema: { id },
+  },
+  async (args) => toText(await findResource('get_resource_detail', args.id)),
+)
+
+server.registerTool(
+  'create_resource',
+  {
+    title: '新增资源',
+    description: '新增一条资源台账记录（服务器、域名、数据库等），需要资源名称、类型和到期日期。',
+    inputSchema: {
+      name: z.string().min(1).describe('资源名称'),
+      type: z.string().optional().describe('资源类型编码或名称，如 server/domain/database'),
+      typeId: z.string().optional().describe('资源类型 ID（来自 get_resource_types）'),
+      projectId: z.string().nullable().optional().describe('关联项目 ID，可不传或传 null'),
+      vendor: z.string().optional().describe('供应商'),
+      purchaseDate: z.string().nullable().optional().describe('购买日期 YYYY-MM-DD'),
+      expireDate: z.string().min(1).describe('到期日期 YYYY-MM-DD'),
+      price: z.coerce.number().min(0).optional().describe('续费价格'),
+      owner: z.string().optional().describe('负责人姓名'),
+      ownerId: z.string().optional().describe('负责人用户 ID'),
+      renewalStatus: resourceRenewalStatus,
+      remark: z.string().max(1000).optional().describe('备注（切勿写入明文密码）'),
+    },
+  },
+  async (args) => toText(await apiRequest('POST', '/resources', { tool: 'create_resource', body: args })),
+)
+
+server.registerTool(
+  'update_resource',
+  {
+    title: '修改资源',
+    description: '修改资源资料，只需传入要变更的字段（未传字段沿用原值）。',
+    inputSchema: {
+      id,
+      name: z.string().min(1).optional(),
+      type: z.string().optional().describe('资源类型编码或名称'),
+      typeId: z.string().optional().describe('资源类型 ID'),
+      projectId: z.string().nullable().optional().describe('关联项目 ID，传 null 可清空'),
+      vendor: z.string().optional(),
+      purchaseDate: z.string().nullable().optional().describe('购买日期 YYYY-MM-DD，传 null 可清空'),
+      expireDate: z.string().optional().describe('到期日期 YYYY-MM-DD'),
+      price: z.coerce.number().min(0).optional(),
+      owner: z.string().optional().describe('负责人姓名'),
+      ownerId: z.string().optional().describe('负责人用户 ID'),
+      renewalStatus: resourceRenewalStatus,
+      remark: z.string().max(1000).optional(),
+    },
+  },
+  async (args) => {
+    const tool = 'update_resource'
+    const current = await findResource(tool, args.id)
+    const body: Record<string, unknown> = {
+      name: args.name ?? current.name,
+      expireDate: args.expireDate ?? current.expireDate,
+      vendor: args.vendor ?? current.vendor,
+      purchaseDate: args.purchaseDate !== undefined ? args.purchaseDate : current.purchaseDate || null,
+      price: args.price !== undefined ? args.price : current.price,
+      owner: args.owner ?? current.owner,
+      projectId: args.projectId !== undefined ? args.projectId : current.projectId || null,
+      renewalStatus: args.renewalStatus ?? current.renewalStatus,
+      remark: args.remark ?? current.remark,
+    }
+    if (args.typeId !== undefined) {
+      body.typeId = args.typeId
+    } else if (args.type !== undefined) {
+      body.type = args.type
+    } else {
+      body.type = current.type
+    }
+    if (args.ownerId !== undefined) {
+      body.ownerId = args.ownerId
+    } else if (args.owner === undefined) {
+      body.ownerId = current.ownerId
+    }
+    return toText(await apiRequest('PUT', `/resources/${args.id}`, { tool, body }))
+  },
+)
+
+server.registerTool(
+  'delete_resource',
+  {
+    title: '删除资源',
+    description: '按资源 ID 删除资源台账记录。',
+    inputSchema: { id },
+  },
+  async (args) => toText(await apiRequest('DELETE', `/resources/${args.id}`, { tool: 'delete_resource' })),
+)
+
+server.registerTool(
+  'renew_resource',
+  {
+    title: '续费资源',
+    description: '将资源到期日顺延一个续费周期，并把续费状态标记为已续费。',
+    inputSchema: { id },
+  },
+  async (args) =>
+    toText(await apiRequest('POST', `/resources/${args.id}/renew`, { tool: 'renew_resource' })),
+)
+
+server.registerTool(
+  'export_resources',
+  {
+    title: '导出资源',
+    description:
+      '按筛选条件导出资源台账（默认 CSV，带 BOM 可直接用 Excel 打开；也可导出 JSON）。传 outputPath 时保存到本地文件，否则直接返回内容。',
+    inputSchema: {
+      keyword: z.string().optional(),
+      type: z.string().optional().describe('资源类型编码或名称'),
+      projectId: z.string().optional(),
+      renewalStatus: z.string().optional().describe('pending/renewed/stopped'),
+      expiry: z.enum(['expired', 'soon']).optional(),
+      format: z.enum(['csv', 'json']).optional().describe('默认 csv'),
+      outputPath: z.string().optional().describe('保存到本地文件的绝对路径（如 D:/导出/资源台账.csv），不传则返回文本内容'),
+    },
+  },
+  async (args) => {
+    const { format = 'csv', outputPath, ...filters } = args
+    const list = await listAllResources('export_resources', filters)
+    const content = format === 'json' ? JSON.stringify(list, null, 2) : resourcesToCsv(list)
+    if (outputPath) {
+      await mkdir(dirname(outputPath), { recursive: true })
+      await writeFile(outputPath, content, 'utf8')
+      return toText({ total: list.length, format, filePath: outputPath })
+    }
+    return toText({ total: list.length, format, content })
+  },
 )
 
 server.registerTool(
