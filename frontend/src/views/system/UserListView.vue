@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { userApi, type UserPayload } from '@/api/users'
 import { roleApi } from '@/api/roles'
-import type { DepartmentItem, RoleItem, UserItem, UserStatus } from '@/types/domain'
+import type { RoleItem, UserItem, UserStatus } from '@/types/domain'
 
 const heroTitle = '用户管理'
 
@@ -13,7 +13,6 @@ const roleFilter = ref('all')
 
 const users = ref<UserItem[]>([])
 const roles = ref<RoleItem[]>([])
-const departments = ref<DepartmentItem[]>([])
 const loading = ref(false)
 
 const summary = computed(() => ({
@@ -26,7 +25,7 @@ const filtered = computed(() => {
   const text = keyword.value.trim().toLowerCase()
   return users.value.filter((item) => {
     if (text) {
-      const hit = [item.username, item.realName, item.department, item.phone].some((field) =>
+      const hit = [item.username, item.realName, item.phone].some((field) =>
         (field ?? '').toLowerCase().includes(text),
       )
       if (!hit) {
@@ -64,22 +63,12 @@ async function loadRoles() {
   }
 }
 
-async function loadDepartments() {
-  try {
-    const { data } = await userApi.departments()
-    departments.value = data ?? []
-  } catch {
-    // 请求层已统一提示
-  }
-}
-
 /* ---------------- 新增 / 编辑 ---------------- */
 
 interface UserForm {
   username: string
   realName: string
   roleIds: string[]
-  departmentId: string
   phone: string
   email: string
   password: string
@@ -93,7 +82,6 @@ const form = reactive<UserForm>({
   username: '',
   realName: '',
   roleIds: [],
-  departmentId: '',
   phone: '',
   email: '',
   password: '',
@@ -116,7 +104,6 @@ function openCreate() {
     username: '',
     realName: '',
     roleIds: [],
-    departmentId: '',
     phone: '',
     email: '',
     password: '',
@@ -131,7 +118,6 @@ function openEdit(row: UserItem) {
     username: row.username,
     realName: row.realName,
     roleIds: [...row.roleIds],
-    departmentId: row.departmentId ?? '',
     phone: row.phone,
     email: row.email,
     password: '',
@@ -151,7 +137,6 @@ async function submitForm() {
       const payload: UserPayload = {
         realName: form.realName,
         roleIds: form.roleIds,
-        departmentId: form.departmentId,
         phone: form.phone,
         email: form.email,
       }
@@ -163,7 +148,6 @@ async function submitForm() {
         password: form.password,
         realName: form.realName,
         roleIds: form.roleIds,
-        departmentId: form.departmentId,
         phone: form.phone,
         email: form.email,
       }
@@ -223,7 +207,7 @@ async function resetPassword(row: UserItem) {
 }
 
 onMounted(() => {
-  void Promise.all([loadUsers(), loadRoles(), loadDepartments()])
+  void Promise.all([loadUsers(), loadRoles()])
 })
 </script>
 
@@ -250,7 +234,7 @@ onMounted(() => {
     <section class="panel list-panel">
       <div class="toolbar">
         <div class="toolbar-left">
-          <el-input v-model="keyword" class="toolbar-search" placeholder="搜索账号 / 姓名 / 部门" clearable />
+          <el-input v-model="keyword" class="toolbar-search" placeholder="搜索账号 / 姓名 / 电话" clearable />
           <el-select v-model="roleFilter" placeholder="角色">
             <el-option label="全部角色" value="all" />
             <el-option v-for="role in roles" :key="role.id" :label="role.name" :value="role.id" />
@@ -283,7 +267,6 @@ onMounted(() => {
             <el-tag size="small" effect="plain" type="primary">{{ row.roleName }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="department" label="部门" width="130" />
         <el-table-column label="联系方式" min-width="190">
           <template #default="{ row }">
             <div class="num">{{ row.phone }}</div>
@@ -330,11 +313,6 @@ onMounted(() => {
           <el-form-item label="角色" prop="roleIds">
             <el-select v-model="form.roleIds" multiple style="width: 100%">
               <el-option v-for="role in roles" :key="role.id" :label="role.name" :value="role.id" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="部门">
-            <el-select v-model="form.departmentId" clearable style="width: 100%" placeholder="选择部门">
-              <el-option v-for="item in departments" :key="item.id" :label="item.name" :value="item.id" />
             </el-select>
           </el-form-item>
           <el-form-item label="手机号">

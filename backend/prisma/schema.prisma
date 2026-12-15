@@ -12,22 +12,6 @@ datasource db {
 
 // ============ 用户与权限 ============
 
-model SysDepartment {
-  id        BigInt   @id @default(autoincrement())
-  name      String   @db.VarChar(100)
-  code      String?  @unique @db.VarChar(50)
-  parentId  BigInt?  @map("parent_id")
-  status    String   @default("active") @db.VarChar(20)
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
-
-  parent   SysDepartment?  @relation("DepartmentTree", fields: [parentId], references: [id])
-  children SysDepartment[] @relation("DepartmentTree")
-  users    SysUser[]
-
-  @@map("sys_departments")
-}
-
 model SysUser {
   id           BigInt   @id @default(autoincrement())
   username     String   @unique @db.VarChar(64)
@@ -35,13 +19,11 @@ model SysUser {
   realName     String?  @map("real_name") @db.VarChar(64)
   email        String?  @db.VarChar(128)
   phone        String?  @db.VarChar(32)
-  departmentId BigInt?  @map("department_id")
   status       String   @default("active") @db.VarChar(20)
   lastLoginAt  DateTime? @map("last_login_at")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
-  department SysDepartment? @relation(fields: [departmentId], references: [id])
   userRoles  SysUserRole[]
 
   ownedProjects     Project[]              @relation("ProjectOwner")
@@ -56,7 +38,6 @@ model SysUser {
   mcpTokens         McpToken[]
   operationLogs     OperationLog[]
 
-  @@index([departmentId])
   @@map("sys_users")
 }
 

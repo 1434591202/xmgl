@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+import AppPagination from '@/components/AppPagination.vue'
 import { projectApi } from '@/api/projects'
 import { userApi } from '@/api/users'
 import {
@@ -47,7 +48,7 @@ const statusFilter = ref<'all' | ProjectStatus>('all')
 const ownerFilter = ref('all')
 const categoryFilter = ref('all')
 const page = ref(1)
-const pageSize = 8
+const pageSize = ref(10)
 
 const filtered = computed(() => {
   const text = keyword.value.trim().toLowerCase()
@@ -72,8 +73,8 @@ const filtered = computed(() => {
 })
 
 const paged = computed(() => {
-  const start = (page.value - 1) * pageSize
-  return filtered.value.slice(start, start + pageSize)
+  const start = (page.value - 1) * pageSize.value
+  return filtered.value.slice(start, start + pageSize.value)
 })
 
 watch([keyword, statusFilter, ownerFilter, categoryFilter], () => {
@@ -94,7 +95,7 @@ async function loadProjects() {
   try {
     const { data } = await projectApi.list({ pageSize: 200 })
     projects.value = data.list ?? []
-    if (page.value > 1 && (page.value - 1) * pageSize >= filtered.value.length) {
+    if (page.value > 1 && (page.value - 1) * pageSize.value >= filtered.value.length) {
       page.value = 1
     }
   } catch {
@@ -431,13 +432,7 @@ function statusMeta(status: ProjectStatus): StatusMeta {
       </el-table>
 
       <div class="table-foot">
-        <el-pagination
-          v-model:current-page="page"
-          :page-size="pageSize"
-          :total="filtered.length"
-          layout="total, prev, pager, next"
-          background
-        />
+        <AppPagination v-model:page="page" v-model:page-size="pageSize" :total="filtered.length" />
       </div>
     </section>
 

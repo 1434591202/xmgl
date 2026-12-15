@@ -76,21 +76,18 @@ async function handleUserCommand(command: string) {
           <el-icon><Odometer /></el-icon>
           <template #title>工作台</template>
         </el-menu-item>
-        <el-menu-item index="/projects">
-          <el-icon><Folder /></el-icon>
-          <template #title>项目管理</template>
-        </el-menu-item>
-        <el-sub-menu index="coordination">
+        <el-sub-menu index="projects">
           <template #title>
-            <el-icon><DataLine /></el-icon>
-            <span>项目统筹</span>
+            <el-icon><Folder /></el-icon>
+            <span>项目</span>
           </template>
+          <el-menu-item index="/projects">项目列表</el-menu-item>
           <el-menu-item index="/coordination/development">开发中项目</el-menu-item>
           <el-menu-item index="/coordination/maintenance">维护中项目</el-menu-item>
         </el-sub-menu>
         <el-menu-item index="/followups">
           <el-icon><Promotion /></el-icon>
-          <template #title>跟进统筹</template>
+          <template #title>跟进</template>
         </el-menu-item>
         <el-menu-item index="/resources">
           <el-icon><Coin /></el-icon>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+import AppPagination from '@/components/AppPagination.vue'
 import { resourceApi, type ResourcePayload } from '@/api/resources'
 import { projectApi } from '@/api/projects'
 import { userApi } from '@/api/users'
@@ -25,7 +26,7 @@ const typeFilter = ref<'all' | string>('all')
 const renewalFilter = ref<'all' | RenewalStatus>('all')
 const expiryFilter = ref<'all' | 'soon' | 'expired'>('all')
 const page = ref(1)
-const pageSize = 8
+const pageSize = ref(10)
 
 const resources = ref<ResourceItem[]>([])
 const loading = ref(false)
@@ -126,8 +127,8 @@ const filtered = computed(() => {
 })
 
 const paged = computed(() => {
-  const start = (page.value - 1) * pageSize
-  return filtered.value.slice(start, start + pageSize)
+  const start = (page.value - 1) * pageSize.value
+  return filtered.value.slice(start, start + pageSize.value)
 })
 
 watch([keyword, typeFilter, renewalFilter, expiryFilter], () => {
@@ -430,13 +431,7 @@ onMounted(() => {
       </el-table>
 
       <div class="table-foot">
-        <el-pagination
-          v-model:current-page="page"
-          :page-size="pageSize"
-          :total="filtered.length"
-          layout="total, prev, pager, next"
-          background
-        />
+        <AppPagination v-model:page="page" v-model:page-size="pageSize" :total="filtered.length" />
       </div>
     </section>
 

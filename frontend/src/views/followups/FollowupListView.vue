@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+import AppPagination from '@/components/AppPagination.vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { followupApi } from '@/api/followups'
@@ -21,7 +22,7 @@ import {
 
 const userStore = useUserStore()
 const router = useRouter()
-const heroTitle = '跟进统筹'
+const heroTitle = '客户跟进'
 
 const rows = ref<Followup[]>([])
 const owners = ref<UserOption[]>([])
@@ -31,7 +32,7 @@ const keyword = ref('')
 const contractFilter = ref<'all' | ContractStatus>('all')
 const followFilter = ref<'all' | FollowStatus>('all')
 const page = ref(1)
-const pageSize = 8
+const pageSize = ref(10)
 
 const contractOptions = Object.entries(CONTRACT_STATUS_META).map(([value, meta]) => ({
   value: value as ContractStatus,
@@ -80,8 +81,8 @@ const filtered = computed(() => {
 })
 
 const paged = computed(() => {
-  const start = (page.value - 1) * pageSize
-  return filtered.value.slice(start, start + pageSize)
+  const start = (page.value - 1) * pageSize.value
+  return filtered.value.slice(start, start + pageSize.value)
 })
 
 watch([keyword, contractFilter, followFilter], () => {
@@ -423,7 +424,7 @@ async function openConvert(row: Followup) {
     owner: row.owner,
     expectedDate: shiftDate(90),
     progress: row.progress,
-    remark: `由跟进项目 ${row.code} 转化，原始跟进记录保留在跟进统筹中。`,
+    remark: `由跟进项目 ${row.code} 转化，原始跟进记录保留在跟进档案中。`,
   })
   convertVisible.value = true
   convertFormRef.value?.clearValidate()
@@ -575,13 +576,7 @@ function resetFilters() {
       </el-table>
 
       <div class="table-foot">
-        <el-pagination
-          v-model:current-page="page"
-          :page-size="pageSize"
-          :total="filtered.length"
-          layout="total, prev, pager, next"
-          background
-        />
+        <AppPagination v-model:page="page" v-model:page-size="pageSize" :total="filtered.length" />
       </div>
     </section>
 

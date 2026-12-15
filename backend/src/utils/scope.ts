@@ -5,21 +5,11 @@ function toId(value: string): bigint | null {
   return /^\d+$/.test(value) ? BigInt(value) : null
 }
 
-/** 项目数据范围：全部 / 本部门负责人 / 本人负责或参与 */
+/** 项目数据范围：全部 / 本人负责或参与 */
 export function projectScopeWhere(auth: AuthUser): Prisma.ProjectWhereInput {
   const userId = toId(auth.userId)
   if (auth.scope === 'all' || !userId) {
     return {}
-  }
-  if (auth.scope === 'department' && auth.departmentId && /^\d+$/.test(auth.departmentId)) {
-    const departmentId = BigInt(auth.departmentId)
-    return {
-      OR: [
-        { owner: { departmentId } },
-        { members: { some: { user: { departmentId } } } },
-        { ownerId: userId },
-      ],
-    }
   }
   return {
     OR: [{ ownerId: userId }, { members: { some: { userId } } }],
@@ -32,10 +22,6 @@ export function followupScopeWhere(auth: AuthUser): Prisma.ProjectFollowupWhereI
   if (auth.scope === 'all' || !userId) {
     return {}
   }
-  if (auth.scope === 'department' && auth.departmentId && /^\d+$/.test(auth.departmentId)) {
-    const departmentId = BigInt(auth.departmentId)
-    return { OR: [{ owner: { departmentId } }, { ownerId: userId }] }
-  }
   return { ownerId: userId }
 }
 
@@ -44,10 +30,6 @@ export function resourceScopeWhere(auth: AuthUser): Prisma.ProjectResourceWhereI
   const userId = toId(auth.userId)
   if (auth.scope === 'all' || !userId) {
     return {}
-  }
-  if (auth.scope === 'department' && auth.departmentId && /^\d+$/.test(auth.departmentId)) {
-    const departmentId = BigInt(auth.departmentId)
-    return { OR: [{ owner: { departmentId } }, { ownerId: userId }] }
   }
   return { ownerId: userId }
 }

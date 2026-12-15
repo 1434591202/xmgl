@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { requirePermission } from '../../middleware/auth'
 import { ValidationError } from '../../utils/http-error'
-import { createUser, listDepartments, listUserOptions, listUsers, resetPassword, setUserStatus, updateUser } from './service'
+import { createUser, listUserOptions, listUsers, resetPassword, setUserStatus, updateUser } from './service'
 
 export const usersRouter = Router()
 
@@ -15,8 +15,6 @@ const userBodySchema = z.object({
   roleIds: z.array(z.string()).optional(),
   roleNames: z.array(z.string()).optional(),
   roleName: z.string().max(64).optional(),
-  departmentId: z.string().optional(),
-  department: z.string().max(100).optional(),
 })
 
 function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {
@@ -34,10 +32,6 @@ usersRouter.get('/', requirePermission('system:user'), async (req, res) => {
 // 负责人 / 成员选择用的用户目录，登录后即可访问
 usersRouter.get('/options', async (_req, res) => {
   res.json({ code: 'OK', message: 'ok', data: await listUserOptions() })
-})
-
-usersRouter.get('/departments', requirePermission('system:user'), async (_req, res) => {
-  res.json({ code: 'OK', message: 'ok', data: await listDepartments() })
 })
 
 usersRouter.post('/', requirePermission('system:user'), async (req, res) => {

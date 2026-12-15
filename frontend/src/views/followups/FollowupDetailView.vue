@@ -192,7 +192,7 @@ async function handleConvert() {
       owner: current.owner,
       startDate: current.devStartDate || undefined,
       expectedDate: shiftDate(90),
-      remark: `由跟进项目 ${current.code} 转化，原始跟进记录保留在跟进统筹中。`,
+      remark: `由跟进项目 ${current.code} 转化，原始跟进记录保留在跟进档案中。`,
     })
     ElMessage.success(`已转为正式项目 ${data.code}`)
     router.push(`/projects/${data.projectId}`)

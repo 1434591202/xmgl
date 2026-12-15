@@ -243,25 +243,16 @@ export interface UserItem {
   roleName: string
   roleNames: string[]
   roleIds: string[]
-  department: string
-  departmentId: string
   phone: string
   email: string
   status: UserStatus
   lastLogin: string
 }
 
-export interface DepartmentItem {
-  id: string
-  name: string
-  code: string
-}
-
-export type DataScope = 'all' | 'department' | 'self' | 'assigned'
+export type DataScope = 'all' | 'self' | 'assigned'
 
 export const DATA_SCOPE_META: Record<DataScope, string> = {
   all: '全部数据',
-  department: '本部门数据',
   self: '本人负责或参与的数据',
   assigned: '指定项目数据',
 }

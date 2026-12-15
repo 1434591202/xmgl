@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { logApi } from '@/api/logs'
+import AppPagination from '@/components/AppPagination.vue'
 import type { LogCategory, LogResult, OperationLog } from '@/types/domain'
 
 const heroTitle = '操作日志'
@@ -10,7 +11,7 @@ const keyword = ref('')
 const moduleFilter = ref('all')
 const resultFilter = ref<'all' | LogResult>('all')
 const page = ref(1)
-const pageSize = 10
+const pageSize = ref(10)
 
 const logs = ref<OperationLog[]>([])
 const total = ref(0)
@@ -54,7 +55,7 @@ async function loadLogs() {
       keyword: keyword.value.trim() || undefined,
       result: resultFilter.value === 'all' ? undefined : resultFilter.value,
       page: page.value,
-      pageSize,
+      pageSize: pageSize.value,
     }
     if (category.value === 'business') {
       const { data } = await logApi.operation({
@@ -89,6 +90,14 @@ watch([category, keyword, moduleFilter, resultFilter], () => {
 })
 
 watch(page, loadLogs)
+
+watch(pageSize, () => {
+  if (page.value !== 1) {
+    page.value = 1
+  } else {
+    loadLogs()
+  }
+})
 
 function resetFilters() {
   keyword.value = ''
@@ -195,13 +204,7 @@ onMounted(() => {
       </el-table>
 
       <div class="table-foot">
-        <el-pagination
-          v-model:current-page="page"
-          :page-size="pageSize"
-          :total="total"
-          layout="total, prev, pager, next"
-          background
-        />
+        <AppPagination v-model:page="page" v-model:page-size="pageSize" :total="total" />
       </div>
     </section>
   </div>

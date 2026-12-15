@@ -11,7 +11,6 @@ async function findUser(userId: string) {
   const user = await prisma.sysUser.findUnique({
     where: { id: BigInt(userId) },
     include: {
-      department: { select: { name: true } },
       userRoles: { include: { role: { select: { name: true, code: true } } } },
     },
   })
@@ -33,7 +32,6 @@ export async function getOwnProfile(userId: string) {
     realName: user.realName ?? user.username,
     phone: user.phone ?? '',
     email: user.email ?? '',
-    department: user.department?.name ?? '',
     roleNames: user.userRoles.map((item) => item.role.name),
     roleCodes: user.userRoles.map((item) => item.role.code),
     lastLogin: formatDateTime(user.lastLoginAt),

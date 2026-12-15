@@ -1,11 +1,10 @@
 import { get, post, put } from './request'
-import type { DepartmentItem, PageResult, UserItem, UserOption, UserStatus } from '@/types/domain'
+import type { PageResult, UserItem, UserOption, UserStatus } from '@/types/domain'
 
 export interface UserQuery {
   keyword?: string
   status?: string
   roleId?: string
-  departmentId?: string
   page?: number
   pageSize?: number
 }
@@ -19,8 +18,6 @@ export interface UserPayload {
   roleIds?: string[]
   roleNames?: string[]
   roleName?: string
-  departmentId?: string
-  department?: string
 }
 
 export const userApi = {
@@ -29,9 +26,6 @@ export const userApi = {
   },
   options() {
     return get<UserOption[]>('/users/options')
-  },
-  departments() {
-    return get<DepartmentItem[]>('/users/departments')
   },
   create(data: UserPayload) {
     return post<UserItem>('/users', data)

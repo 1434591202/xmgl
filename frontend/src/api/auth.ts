@@ -9,8 +9,6 @@ export interface CurrentUser {
   id: string
   username: string
   realName?: string
-  department?: string
-  departmentName?: string
   roles: string[]
   roleNames?: string[]
   permissions: string[]

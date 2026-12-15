@@ -11,7 +11,6 @@ import type { Prisma } from '@prisma/client'
 import type { Request } from 'express'
 
 const userInclude = {
-  department: { select: { id: true, name: true } },
   userRoles: { include: { role: { select: { id: true, name: true } } } },
 } satisfies Prisma.SysUserInclude
 
@@ -20,12 +19,10 @@ export async function listUsers(req: Request) {
   const keyword = queryString(req, 'keyword')
   const status = queryString(req, 'status')
   const roleId = queryString(req, 'roleId')
-  const departmentId = queryString(req, 'departmentId')
 
   const where: Prisma.SysUserWhereInput = {
     ...(status && ['active', 'disabled'].includes(status) ? { status } : {}),
     ...(roleId && parseId(roleId) ? { userRoles: { some: { roleId: parseId(roleId)! } } } : {}),
-    ...(departmentId && parseId(departmentId) ? { departmentId: parseId(departmentId)! } : {}),
     ...(keyword
       ? {
           OR: [
@@ -52,26 +49,17 @@ export async function listUsers(req: Request) {
   return pageResult(rows.map(userToDto), total, query)
 }
 
-export async function listDepartments() {
-  const rows = await prisma.sysDepartment.findMany({
-    where: { status: 'active' },
-    orderBy: { id: 'asc' },
-  })
-  return rows.map((row) => ({ id: row.id.toString(), name: row.name, code: row.code ?? '' }))
-}
-
 /** 负责人 / 成员下拉选项 */
 export async function listUserOptions() {
   const rows = await prisma.sysUser.findMany({
     where: { status: 'active' },
-    select: { id: true, username: true, realName: true, department: { select: { name: true } } },
+    select: { id: true, username: true, realName: true },
     orderBy: { id: 'asc' },
   })
   return rows.map((row) => ({
     id: row.id.toString(),
     username: row.username,
     realName: row.realName ?? row.username,
-    department: row.department?.name ?? '',
   }))
 }
 
@@ -99,17 +87,6 @@ async function resolveRoleIds(input: { roleIds?: string[]; roleNames?: string[];
   return [...ids]
 }
 
-async function resolveDepartmentId(departmentId?: string, departmentName?: string) {
-  if (departmentId && parseId(departmentId)) {
-    return parseId(departmentId)
-  }
-  if (departmentName) {
-    const row = await prisma.sysDepartment.findFirst({ where: { name: departmentName } })
-    return row ? row.id : null
-  }
-  return null
-}
-
 export interface UserInput {
   username?: string
   password?: string
@@ -119,8 +96,6 @@ export interface UserInput {
   roleIds?: string[]
   roleNames?: string[]
   roleName?: string
-  departmentId?: string
-  department?: string
 }
 
 export async function createUser(actor: AuthUser, input: UserInput) {
@@ -141,7 +116,6 @@ export async function createUser(actor: AuthUser, input: UserInput) {
   if (roleIds.length === 0) {
     throw new ValidationError('请选择角色')
   }
-  const departmentId = await resolveDepartmentId(input.departmentId, input.department)
 
   const created = await prisma.sysUser.create({
     data: {
@@ -150,7 +124,6 @@ export async function createUser(actor: AuthUser, input: UserInput) {
       realName: input.realName || input.username,
       phone: input.phone || null,
       email: input.email || null,
-      departmentId,
       status: 'active',
       userRoles: { create: roleIds.map((roleId) => ({ roleId })) },
     },
@@ -183,10 +156,6 @@ async function findUser(id: string) {
 export async function updateUser(actor: AuthUser, id: string, input: UserInput) {
   const user = await findUser(id)
   const roleIds = await resolveRoleIds(input)
-  const departmentId =
-    input.departmentId !== undefined || input.department !== undefined
-      ? await resolveDepartmentId(input.departmentId, input.department)
-      : user.departmentId
 
   const updated = await prisma.$transaction(async (tx) => {
     if (roleIds.length > 0) {
@@ -203,7 +172,6 @@ export async function updateUser(actor: AuthUser, id: string, input: UserInput) 
         realName: input.realName || user.realName,
         phone: input.phone !== undefined ? input.phone || null : user.phone,
         email: input.email !== undefined ? input.email || null : user.email,
-        departmentId,
       },
       include: userInclude,
     })

@@ -10,7 +10,7 @@ const roleInclude = {
   rolePermissions: { include: { permission: { select: { code: true } } } },
 } as const
 
-const DATA_SCOPES = ['all', 'department', 'self', 'assigned']
+const DATA_SCOPES = ['all', 'self', 'assigned']
 
 export async function listRoles() {
   const rows = await prisma.sysRole.findMany({

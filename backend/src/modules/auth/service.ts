@@ -9,7 +9,6 @@ export interface AuthProfile {
   id: string
   username: string
   realName?: string
-  department?: string
   roles: string[]
   roleNames: string[]
   permissions: string[]
@@ -22,7 +21,6 @@ export interface LoginResult {
 }
 
 const userInclude = {
-  department: { select: { name: true } },
   userRoles: {
     include: {
       role: {
@@ -58,17 +56,14 @@ function toProfile(user: UserWithRoles): AuthProfile {
 
   const dataScope = scopes.includes('all')
     ? 'all'
-    : scopes.includes('department')
-      ? 'department'
-      : scopes.includes('assigned')
-        ? 'assigned'
-        : 'self'
+    : scopes.includes('assigned')
+      ? 'assigned'
+      : 'self'
 
   return {
     id: user.id.toString(),
     username: user.username,
     realName: user.realName ?? undefined,
-    department: user.department?.name ?? undefined,
     roles: user.userRoles.map((item) => item.role.code),
     roleNames,
     permissions: [...permissions],

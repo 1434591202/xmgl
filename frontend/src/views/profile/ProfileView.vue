@@ -155,20 +155,17 @@ onMounted(loadProfile)
             <el-form-item label="登录账号">
               <el-input :model-value="profile?.username ?? ''" disabled />
             </el-form-item>
-            <el-form-item label="所属部门">
-              <el-input :model-value="profile?.department || '—'" disabled />
-            </el-form-item>
             <el-form-item label="姓名" prop="realName">
               <el-input v-model="profileForm.realName" maxlength="64" placeholder="请输入姓名" />
             </el-form-item>
             <el-form-item label="联系电话" prop="phone">
               <el-input v-model="profileForm.phone" maxlength="32" placeholder="请输入联系电话" />
             </el-form-item>
+            <el-form-item label="角色">
+              <el-input :model-value="roleText" disabled />
+            </el-form-item>
             <el-form-item label="邮箱" prop="email" class="span-2">
               <el-input v-model="profileForm.email" maxlength="128" placeholder="请输入邮箱" />
-            </el-form-item>
-            <el-form-item label="角色" class="span-2">
-              <el-input :model-value="roleText" disabled />
             </el-form-item>
           </div>
         </el-form>

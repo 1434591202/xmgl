@@ -274,7 +274,6 @@ export function userToDto(row: {
   phone: string | null
   status: string
   lastLoginAt: Date | null
-  department: { id: bigint; name: string } | null
   userRoles: { role: { id: bigint; name: string } }[]
 }) {
   return {
@@ -284,8 +283,6 @@ export function userToDto(row: {
     roleName: row.userRoles.map((item) => item.role.name).join('、'),
     roleNames: row.userRoles.map((item) => item.role.name),
     roleIds: row.userRoles.map((item) => item.role.id.toString()),
-    department: row.department?.name ?? '',
-    departmentId: row.department?.id.toString() ?? '',
     phone: row.phone ?? '',
     email: row.email ?? '',
     status: row.status as UserStatus,

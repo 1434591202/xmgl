@@ -24,7 +24,7 @@ const routes: RouteRecordRaw[] = [
         path: 'projects',
         name: 'projects',
         component: () => import('@/views/projects/ProjectListView.vue'),
-        meta: { title: '项目管理' },
+        meta: { title: '项目列表' },
       },
       {
         path: 'projects/:id',
@@ -48,7 +48,7 @@ const routes: RouteRecordRaw[] = [
         path: 'followups',
         name: 'followups',
         component: () => import('@/views/followups/FollowupListView.vue'),
-        meta: { title: '跟进统筹' },
+        meta: { title: '跟进' },
       },
       {
         path: 'followups/:id',

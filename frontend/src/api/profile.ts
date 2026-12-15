@@ -6,7 +6,6 @@ export interface OwnProfile {
   realName: string
   phone: string
   email: string
-  department: string
   roleNames: string[]
   roleCodes: string[]
   lastLogin: string

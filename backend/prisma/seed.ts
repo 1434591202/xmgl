@@ -162,7 +162,7 @@ const ROLES = [
     code: 'ops',
     name: '运维人员',
     description: '维护资源台账与续费状态，处理到期提醒与操作日志排查。',
-    dataScope: 'department',
+    dataScope: 'self',
     permissions: [
       'project:read',
       'resource:read',
@@ -184,30 +184,20 @@ const ROLES = [
 ]
 
 /* ------------------------------------------------------------------ */
-/* 部门与用户                                                           */
+/* 用户                                                                */
 /* ------------------------------------------------------------------ */
 
-const DEPARTMENTS = [
-  { code: 'sys', name: '系统管理部' },
-  { code: 'pm', name: '项目管理部' },
-  { code: 'delivery1', name: '交付一部' },
-  { code: 'delivery2', name: '交付二部' },
-  { code: 'rd', name: '研发中心' },
-  { code: 'ops', name: '运维中心' },
-  { code: 'sales', name: '商务部' },
-]
-
 const USERS = [
-  { username: 'admin', realName: '系统管理员', role: 'super_admin', department: 'sys', phone: '13800000001', email: 'admin@projectos.local', status: 'active', lastLoginAt: hoursAgo(1) },
-  { username: 'manager', realName: '王经理', role: 'admin', department: 'pm', phone: '13800000002', email: 'manager@projectos.local', status: 'active', lastLoginAt: hoursAgo(2) },
-  { username: 'chenmo', realName: '陈默', role: 'project_manager', department: 'delivery1', phone: '13800000003', email: 'chenmo@projectos.local', status: 'active', lastLoginAt: hoursAgo(4) },
-  { username: 'linxiao', realName: '林晓', role: 'project_manager', department: 'delivery2', phone: '13800000004', email: 'linxiao@projectos.local', status: 'active', lastLoginAt: hoursAgo(6) },
-  { username: 'zhoukai', realName: '周凯', role: 'developer', department: 'rd', phone: '13800000005', email: 'zhoukai@projectos.local', status: 'active', lastLoginAt: hoursAgo(9) },
-  { username: 'surui', realName: '苏芮', role: 'ops', department: 'ops', phone: '13800000006', email: 'surui@projectos.local', status: 'active', lastLoginAt: hoursAgo(12) },
-  { username: 'lina', realName: '李娜', role: 'employee', department: 'sales', phone: '13800000007', email: 'lina@projectos.local', status: 'active', lastLoginAt: hoursAgo(28) },
-  { username: 'zhaolei', realName: '赵磊', role: 'followup_staff', department: 'sales', phone: '13800000008', email: 'zhaolei@projectos.local', status: 'disabled', lastLoginAt: hoursAgo(240) },
-  { username: 'hejing', realName: '何静', role: 'developer', department: 'rd', phone: '13800000009', email: 'hejing@projectos.local', status: 'active', lastLoginAt: hoursAgo(36) },
-  { username: 'sunhao', realName: '孙浩', role: 'developer', department: 'rd', phone: '13800000010', email: 'sunhao@projectos.local', status: 'active', lastLoginAt: hoursAgo(48) },
+  { username: 'admin', realName: '系统管理员', role: 'super_admin', phone: '13800000001', email: 'admin@projectos.local', status: 'active', lastLoginAt: hoursAgo(1) },
+  { username: 'manager', realName: '王经理', role: 'admin', phone: '13800000002', email: 'manager@projectos.local', status: 'active', lastLoginAt: hoursAgo(2) },
+  { username: 'chenmo', realName: '陈默', role: 'project_manager', phone: '13800000003', email: 'chenmo@projectos.local', status: 'active', lastLoginAt: hoursAgo(4) },
+  { username: 'linxiao', realName: '林晓', role: 'project_manager', phone: '13800000004', email: 'linxiao@projectos.local', status: 'active', lastLoginAt: hoursAgo(6) },
+  { username: 'zhoukai', realName: '周凯', role: 'developer', phone: '13800000005', email: 'zhoukai@projectos.local', status: 'active', lastLoginAt: hoursAgo(9) },
+  { username: 'surui', realName: '苏芮', role: 'ops', phone: '13800000006', email: 'surui@projectos.local', status: 'active', lastLoginAt: hoursAgo(12) },
+  { username: 'lina', realName: '李娜', role: 'employee', phone: '13800000007', email: 'lina@projectos.local', status: 'active', lastLoginAt: hoursAgo(28) },
+  { username: 'zhaolei', realName: '赵磊', role: 'followup_staff', phone: '13800000008', email: 'zhaolei@projectos.local', status: 'disabled', lastLoginAt: hoursAgo(240) },
+  { username: 'hejing', realName: '何静', role: 'developer', phone: '13800000009', email: 'hejing@projectos.local', status: 'active', lastLoginAt: hoursAgo(36) },
+  { username: 'sunhao', realName: '孙浩', role: 'developer', phone: '13800000010', email: 'sunhao@projectos.local', status: 'active', lastLoginAt: hoursAgo(48) },
 ]
 
 /* ------------------------------------------------------------------ */
@@ -431,23 +421,12 @@ async function main() {
     })
   }
 
-  console.log('[seed] 写入部门与用户…')
-
-  const departmentIdMap = new Map<string, bigint>()
-  for (const department of DEPARTMENTS) {
-    const row = await prisma.sysDepartment.upsert({
-      where: { code: department.code },
-      create: { code: department.code, name: department.name },
-      update: { name: department.name },
-    })
-    departmentIdMap.set(department.code, row.id)
-  }
+  console.log('[seed] 写入用户…')
 
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10)
   const userIdMap = new Map<string, bigint>()
 
   for (const user of USERS) {
-    const departmentId = departmentIdMap.get(user.department) ?? null
     const row = await prisma.sysUser.upsert({
       where: { username: user.username },
       create: {
@@ -456,7 +435,6 @@ async function main() {
         realName: user.realName,
         email: user.email,
         phone: user.phone,
-        departmentId,
         status: user.status,
         lastLoginAt: user.lastLoginAt,
       },
@@ -464,7 +442,6 @@ async function main() {
         realName: user.realName,
         email: user.email,
         phone: user.phone,
-        departmentId,
         status: user.status,
         lastLoginAt: user.lastLoginAt,
       },

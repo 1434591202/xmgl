@@ -4,7 +4,7 @@ import { env } from '../config/env'
 import { prisma } from '../config/prisma'
 import { ForbiddenError, HttpError, UnauthorizedError } from '../utils/http-error'
 
-export type DataScope = 'all' | 'department' | 'self' | 'assigned'
+export type DataScope = 'all' | 'self' | 'assigned'
 
 export interface AuthUser {
   userId: string
@@ -13,7 +13,6 @@ export interface AuthUser {
   roles: string[]
   permissions: string[]
   scope: DataScope
-  departmentId: string | null
 }
 
 interface JwtPayload {
@@ -26,9 +25,6 @@ interface JwtPayload {
 function resolveScope(scopes: string[]): DataScope {
   if (scopes.includes('all')) {
     return 'all'
-  }
-  if (scopes.includes('department')) {
-    return 'department'
   }
   if (scopes.includes('assigned')) {
     return 'assigned'
@@ -88,7 +84,6 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
       roles: user.userRoles.map((item) => item.role.code),
       permissions: [...permissionSet],
       scope: resolveScope(user.userRoles.map((item) => item.role.dataScope)),
-      departmentId: user.departmentId ? user.departmentId.toString() : null,
     }
     next()
   } catch (error) {
