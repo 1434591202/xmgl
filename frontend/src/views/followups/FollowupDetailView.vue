@@ -1,36 +1,33 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
-import { useUserStore } from '@/stores/user'
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+import { followupApi } from '@/api/followups'
 import {
   CONTRACT_STATUS_META,
   FOLLOW_STATUS_META,
+  PROJECT_CATEGORIES,
   daysUntil,
-  followups,
-  projects,
-  todayText,
+  shiftDate,
   type Followup,
-} from '@/mock/data'
+} from '@/types/domain'
 
 const route = useRoute()
 const router = useRouter()
-const userStore = useUserStore()
 
-const followup = computed<Followup | undefined>(() =>
-  followups.find((item) => item.id === Number(route.params.id)),
-)
+const followupId = computed(() => String(route.params.id ?? ''))
+const followup = ref<Followup | null>(null)
+const loading = ref(false)
+const converting = ref(false)
 const activeTab = ref(typeof route.query.tab === 'string' ? route.query.tab : 'customer')
-const operator = computed(
-  () => userStore.currentUser?.realName || userStore.currentUser?.username || '管理员',
-)
 
-const linkedProject = computed(() => {
-  if (!followup.value?.projectId) {
-    return undefined
-  }
-  return projects.find((item) => item.id === followup.value?.projectId)
-})
+const canConvert = computed(
+  () =>
+    !!followup.value &&
+    followup.value.followStatus === 'following' &&
+    followup.value.contractStatus !== 'cancelled' &&
+    !followup.value.projectId,
+)
 
 function signHint(date: string) {
   const days = daysUntil(date)
@@ -46,9 +43,30 @@ function signHint(date: string) {
   return { text: `${days} 天后`, danger: days <= 7 }
 }
 
+async function loadDetail() {
+  const id = followupId.value
+  if (!id) {
+    followup.value = null
+    return
+  }
+
+  loading.value = true
+  try {
+    const { data } = await followupApi.detail(id)
+    followup.value = data
+  } catch {
+    followup.value = null
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(loadDetail)
+
 /* ---------------- 客户资料 ---------------- */
 
 const customerDialogVisible = ref(false)
+const customerSubmitting = ref(false)
 const customerFormRef = ref<FormInstance>()
 const customerForm = reactive({
   customer: '',
@@ -76,19 +94,28 @@ function openCustomerDialog() {
 }
 
 async function submitCustomer() {
+  const current = followup.value
   const valid = await customerFormRef.value?.validate().catch(() => false)
-  if (!valid || !followup.value) {
+  if (!valid || !current) {
     return
   }
 
-  Object.assign(followup.value, {
-    customer: customerForm.customer.trim(),
-    contact: customerForm.contact.trim(),
-    contactPhone: customerForm.contactPhone.trim(),
-    customerAddress: customerForm.customerAddress.trim(),
-  })
-  customerDialogVisible.value = false
-  ElMessage.success('客户资料已更新（示例数据）')
+  customerSubmitting.value = true
+  try {
+    await followupApi.updateCustomer(current.id, {
+      customer: customerForm.customer.trim(),
+      contact: customerForm.contact.trim(),
+      contactPhone: customerForm.contactPhone.trim(),
+      customerAddress: customerForm.customerAddress.trim(),
+    })
+    customerDialogVisible.value = false
+    ElMessage.success('客户资料已更新')
+    await loadDetail()
+  } catch {
+    /* 请求层已统一提示 */
+  } finally {
+    customerSubmitting.value = false
+  }
 }
 
 /* ---------------- 跟进记录 ---------------- */
@@ -101,6 +128,7 @@ const recordForm = reactive({
 })
 
 const recordDialogVisible = ref(false)
+const recordSubmitting = ref(false)
 const recordFormRef = ref<FormInstance>()
 const recordRules: FormRules<typeof recordForm> = {
   content: [{ required: true, message: '请填写跟进内容', trigger: 'blur' }],
@@ -113,23 +141,66 @@ function openRecordDialog() {
 }
 
 async function submitRecord() {
+  const current = followup.value
   const valid = await recordFormRef.value?.validate().catch(() => false)
-  if (!valid || !followup.value) {
+  if (!valid || !current) {
     return
   }
 
-  const nextId = followup.value.records.reduce((max, item) => Math.max(max, item.id), 0) + 1
-  followup.value.records.push({
-    id: nextId,
-    time: todayText(),
-    person: operator.value,
-    content: recordForm.content.trim(),
-    feedback: recordForm.feedback.trim() || '—',
-    nextTime: recordForm.nextTime,
-    result: recordForm.result.trim() || '已记录',
-  })
-  recordDialogVisible.value = false
-  ElMessage.success('跟进记录已添加（示例数据）')
+  recordSubmitting.value = true
+  try {
+    await followupApi.addRecord(current.id, {
+      content: recordForm.content.trim(),
+      feedback: recordForm.feedback.trim(),
+      nextTime: recordForm.nextTime || null,
+      result: recordForm.result.trim(),
+    })
+    recordDialogVisible.value = false
+    ElMessage.success('跟进记录已添加')
+    await loadDetail()
+  } catch {
+    /* 请求层已统一提示 */
+  } finally {
+    recordSubmitting.value = false
+  }
+}
+
+/* ---------------- 转正式项目 ---------------- */
+
+async function handleConvert() {
+  const current = followup.value
+  if (!current || !canConvert.value) {
+    ElMessage.warning('当前跟进项目不可转化')
+    return
+  }
+
+  try {
+    await ElMessageBox.confirm(
+      `将「${current.name}」转为正式项目？转化后会创建正式项目并保留全部跟进记录。`,
+      '转为正式项目',
+      { type: 'warning', confirmButtonText: '继续', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+
+  converting.value = true
+  try {
+    const { data } = await followupApi.convert(current.id, {
+      name: current.name,
+      category: PROJECT_CATEGORIES[0],
+      owner: current.owner,
+      startDate: current.devStartDate || undefined,
+      expectedDate: shiftDate(90),
+      remark: `由跟进项目 ${current.code} 转化，原始跟进记录保留在跟进统筹中。`,
+    })
+    ElMessage.success(`已转为正式项目 ${data.code}`)
+    router.push(`/projects/${data.projectId}`)
+  } catch {
+    /* 请求层已统一提示 */
+  } finally {
+    converting.value = false
+  }
 }
 </script>
 
@@ -155,8 +226,15 @@ async function submitRecord() {
       </div>
       <div class="hero-actions">
         <el-button plain @click="router.push('/followups')">返回列表</el-button>
-        <el-button v-if="linkedProject" type="primary" @click="router.push(`/projects/${linkedProject.id}`)">
-          查看项目
+        <el-button v-if="canConvert" type="primary" :loading="converting" @click="handleConvert">
+          转为正式项目
+        </el-button>
+        <el-button
+          v-else-if="followup.projectId"
+          type="primary"
+          @click="router.push(`/projects/${followup.projectId}`)"
+        >
+          已转正式项目<template v-if="followup.projectCode"> {{ followup.projectCode }}</template>
         </el-button>
       </div>
     </section>
@@ -183,7 +261,9 @@ async function submitRecord() {
         <div class="summary-item">
           <span class="summary-label">跟进状态</span>
           <span class="summary-value">{{ FOLLOW_STATUS_META[followup.followStatus].label }}</span>
-          <span class="summary-hint text-soft">{{ linkedProject ? `已关联 ${linkedProject.code}` : '尚未转正式项目' }}</span>
+          <span class="summary-hint text-soft">
+            {{ followup.projectCode ? `已关联 ${followup.projectCode}` : '尚未转正式项目' }}
+          </span>
         </div>
       </div>
     </section>
@@ -230,7 +310,7 @@ async function submitRecord() {
           </div>
           <el-timeline v-if="followup.records.length" class="record-timeline">
             <el-timeline-item
-              v-for="record in followup.records.slice().reverse()"
+              v-for="record in followup.records"
               :key="record.id"
               :timestamp="record.time"
               placement="top"
@@ -276,7 +356,7 @@ async function submitRecord() {
       </el-form>
       <template #footer>
         <el-button @click="customerDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitCustomer">保存</el-button>
+        <el-button type="primary" :loading="customerSubmitting" @click="submitCustomer">保存</el-button>
       </template>
     </el-dialog>
 
@@ -311,10 +391,12 @@ async function submitRecord() {
       </el-form>
       <template #footer>
         <el-button @click="recordDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitRecord">保存</el-button>
+        <el-button type="primary" :loading="recordSubmitting" @click="submitRecord">保存</el-button>
       </template>
     </el-dialog>
   </div>
+
+  <el-skeleton v-else-if="loading" class="panel" :rows="8" animated />
 
   <el-result v-else icon="warning" title="跟进项目不存在" sub-title="该记录可能已被删除">
     <template #extra>

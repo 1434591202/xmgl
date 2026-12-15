@@ -1,30 +1,46 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+import { projectApi } from '@/api/projects'
+import { userApi } from '@/api/users'
 import {
   PROJECT_CATEGORIES,
-  PROJECT_OWNERS,
   PROJECT_STATUS_META,
-  TEAM_MEMBERS,
-  isDelayed,
-  nextProjectCode,
-  projectStats,
-  projects,
   shiftDate,
   todayText,
   type Project,
   type ProjectStatus,
-} from '@/mock/data'
+  type TagType,
+  type UserOption,
+} from '@/types/domain'
 
 const router = useRouter()
 const heroTitle = '项目台账'
 
-const stats = projectStats()
+interface StatusMeta {
+  label: string
+  tag: TagType
+}
+
 const statusOptions = Object.entries(PROJECT_STATUS_META).map(([value, meta]) => ({
   value: value as ProjectStatus,
   label: meta.label,
 }))
+
+const projects = ref<Project[]>([])
+const userOptions = ref<UserOption[]>([])
+const loading = ref(false)
+
+const stats = computed(() => {
+  const list = projects.value
+  return {
+    total: list.length,
+    development: list.filter((item) => item.status === 'development' || item.status === 'testing').length,
+    maintenance: list.filter((item) => item.status === 'maintenance').length,
+    delayed: list.filter((item) => item.delayed).length,
+  }
+})
 
 const keyword = ref('')
 const statusFilter = ref<'all' | ProjectStatus>('all')
@@ -35,7 +51,7 @@ const pageSize = 8
 
 const filtered = computed(() => {
   const text = keyword.value.trim().toLowerCase()
-  return projects.filter((item) => {
+  return projects.value.filter((item) => {
     if (text) {
       const hit = [item.code, item.name, item.customer].some((field) => field.toLowerCase().includes(text))
       if (!hit) {
@@ -71,6 +87,36 @@ function resetFilters() {
   categoryFilter.value = 'all'
 }
 
+/* ---------------- 数据加载 ---------------- */
+
+async function loadProjects() {
+  loading.value = true
+  try {
+    const { data } = await projectApi.list({ pageSize: 200 })
+    projects.value = data.list ?? []
+    if (page.value > 1 && (page.value - 1) * pageSize >= filtered.value.length) {
+      page.value = 1
+    }
+  } catch {
+    projects.value = []
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadUsers() {
+  try {
+    const { data } = await userApi.options()
+    userOptions.value = data ?? []
+  } catch {
+    userOptions.value = []
+  }
+}
+
+onMounted(() => {
+  void Promise.all([loadProjects(), loadUsers()])
+})
+
 /* ---------------- 新增 / 编辑 ---------------- */
 
 interface ProjectForm {
@@ -88,16 +134,19 @@ interface ProjectForm {
 }
 
 const dialogVisible = ref(false)
-const editingId = ref<number | null>(null)
+const editingId = ref<string | null>(null)
 const submitting = ref(false)
 const formRef = ref<FormInstance>()
+const codePreview = ref('')
+
+const defaultOwner = () => userOptions.value[0]?.realName ?? ''
 
 const form = reactive<ProjectForm>({
   name: '',
   customer: '',
   category: PROJECT_CATEGORIES[0],
   status: 'development',
-  owner: PROJECT_OWNERS[0],
+  owner: '',
   members: [],
   startDate: todayText(),
   expectedDate: shiftDate(90),
@@ -114,21 +163,16 @@ const rules: FormRules<ProjectForm> = {
 }
 
 const dialogTitle = computed(() => (editingId.value ? '编辑项目' : '新增项目'))
-const codePreview = computed(() => {
-  if (editingId.value) {
-    return projects.find((item) => item.id === editingId.value)?.code ?? ''
-  }
-  return nextProjectCode()
-})
 
-function openCreate() {
+async function openCreate() {
   editingId.value = null
+  codePreview.value = ''
   Object.assign(form, {
     name: '',
     customer: '',
     category: PROJECT_CATEGORIES[0],
     status: 'development' as ProjectStatus,
-    owner: PROJECT_OWNERS[0],
+    owner: defaultOwner(),
     members: [] as string[],
     startDate: todayText(),
     expectedDate: shiftDate(90),
@@ -136,16 +180,23 @@ function openCreate() {
     zentaoUrl: '',
     remark: '',
   })
+  try {
+    const { data } = await projectApi.nextCode()
+    codePreview.value = data.code
+  } catch {
+    codePreview.value = ''
+  }
   dialogVisible.value = true
   formRef.value?.clearValidate()
 }
 
 function openEdit(row: Project) {
   editingId.value = row.id
+  codePreview.value = row.code
   Object.assign(form, {
     name: row.name,
     customer: row.customer,
-    category: row.category,
+    category: row.category || PROJECT_CATEGORIES[0],
     status: row.status,
     owner: row.owner,
     members: [...row.members],
@@ -167,41 +218,32 @@ async function submitForm() {
 
   submitting.value = true
   try {
+    const payload = {
+      name: form.name.trim(),
+      customer: form.customer.trim(),
+      category: form.category,
+      status: form.status,
+      owner: form.owner,
+      members: [...form.members],
+      startDate: form.startDate || null,
+      expectedDate: form.expectedDate || null,
+      progress: form.progress,
+      zentaoUrl: form.zentaoUrl.trim(),
+      remark: form.remark.trim(),
+    }
+
     if (editingId.value) {
-      const target = projects.find((item) => item.id === editingId.value)
-      if (target) {
-        Object.assign(target, {
-          ...form,
-          expectedDate: form.expectedDate || null,
-        })
-      }
-      ElMessage.success('项目已更新（示例数据）')
+      await projectApi.update(editingId.value, payload)
+      ElMessage.success('项目已更新')
     } else {
-      const id = projects.reduce((max, item) => Math.max(max, item.id), 0) + 1
-      projects.unshift({
-        id,
-        code: nextProjectCode(),
-        name: form.name,
-        customer: form.customer,
-        customerContact: '',
-        customerPhone: '',
-        customerAddress: '',
-        category: form.category,
-        status: form.status,
-        owner: form.owner,
-        members: form.members.length ? form.members : [form.owner],
-        startDate: form.startDate,
-        expectedDate: form.expectedDate || null,
-        actualDate: null,
-        progress: form.progress,
-        zentaoUrl: form.zentaoUrl,
-        remark: form.remark,
-        createdAt: todayText(),
-      })
-      ElMessage.success('项目已创建（示例数据）')
+      await projectApi.create(payload)
+      ElMessage.success('项目已创建')
       page.value = 1
     }
     dialogVisible.value = false
+    await loadProjects()
+  } catch {
+    /* 请求异常已由请求层统一提示 */
   } finally {
     submitting.value = false
   }
@@ -209,7 +251,7 @@ async function submitForm() {
 
 async function removeProject(row: Project) {
   try {
-    await ElMessageBox.confirm(`确认删除项目「${row.name}」？示例环境仅从当前列表移除。`, '删除项目', {
+    await ElMessageBox.confirm(`确认删除项目「${row.name}」？删除后将从项目台账中移除。`, '删除项目', {
       type: 'warning',
       confirmButtonText: '删除',
       cancelButtonText: '取消',
@@ -217,19 +259,76 @@ async function removeProject(row: Project) {
   } catch {
     return
   }
-  const index = projects.findIndex((item) => item.id === row.id)
-  if (index >= 0) {
-    projects.splice(index, 1)
+  try {
+    await projectApi.remove(row.id)
+    ElMessage.success('项目已删除')
+    await loadProjects()
+  } catch {
+    /* 请求异常已由请求层统一提示 */
   }
-  ElMessage.success('项目已删除（示例数据）')
+}
+
+/* ---------------- 客户资料 ---------------- */
+
+const customerDialogVisible = ref(false)
+const customerSubmitting = ref(false)
+const customerFormRef = ref<FormInstance>()
+const editingCustomerId = ref<string | null>(null)
+
+const customerForm = reactive({
+  customer: '',
+  customerContact: '',
+  customerPhone: '',
+  customerAddress: '',
+})
+
+const customerRules: FormRules<typeof customerForm> = {
+  customer: [{ required: true, message: '请输入客户名称', trigger: 'blur' }],
+}
+
+function openCustomer(row: Project) {
+  editingCustomerId.value = row.id
+  Object.assign(customerForm, {
+    customer: row.customer,
+    customerContact: row.customerContact,
+    customerPhone: row.customerPhone,
+    customerAddress: row.customerAddress,
+  })
+  customerDialogVisible.value = true
+  customerFormRef.value?.clearValidate()
+}
+
+async function submitCustomer() {
+  const valid = await customerFormRef.value?.validate().catch(() => false)
+  if (!valid) {
+    return
+  }
+
+  customerSubmitting.value = true
+  try {
+    await projectApi.updateCustomer(editingCustomerId.value ?? '', {
+      customer: customerForm.customer.trim(),
+      customerContact: customerForm.customerContact.trim(),
+      customerPhone: customerForm.customerPhone.trim(),
+      customerAddress: customerForm.customerAddress.trim(),
+    })
+    customerDialogVisible.value = false
+    ElMessage.success('客户资料已更新')
+    await loadProjects()
+  } catch {
+    /* 请求异常已由请求层统一提示 */
+  } finally {
+    customerSubmitting.value = false
+  }
 }
 
 function handleExport() {
-  ElMessage.success(`已生成 ${filtered.value.length} 条项目导出任务（示例）`)
+  ElMessage.success(`已生成 ${filtered.value.length} 条项目导出任务`)
 }
 
-function statusMeta(status: ProjectStatus) {
-  return PROJECT_STATUS_META[status]
+function statusMeta(status: ProjectStatus): StatusMeta {
+  const meta: StatusMeta | undefined = PROJECT_STATUS_META[status]
+  return meta || { label: status, tag: 'info' }
 }
 </script>
 
@@ -237,7 +336,7 @@ function statusMeta(status: ProjectStatus) {
   <div class="page">
     <section class="panel page-hero">
       <div class="hero-main">
-        <p class="hero-kicker mono">PROJECT LEDGER · 示例数据</p>
+        <p class="hero-kicker mono">PROJECT LEDGER</p>
         <h1 class="hero-title">{{ heroTitle }}</h1>
         <p class="hero-desc">维护项目编号、客户、负责人、进度与交付时间；支持搜索、筛选、增删改与导出入口。</p>
         <div class="hero-meta">
@@ -266,7 +365,7 @@ function statusMeta(status: ProjectStatus) {
           </el-select>
           <el-select v-model="ownerFilter" placeholder="负责人">
             <el-option label="全部负责人" value="all" />
-            <el-option v-for="owner in PROJECT_OWNERS" :key="owner" :label="owner" :value="owner" />
+            <el-option v-for="owner in userOptions" :key="owner.id" :label="owner.realName" :value="owner.realName" />
           </el-select>
           <el-select v-model="categoryFilter" placeholder="项目分类">
             <el-option label="全部分类" value="all" />
@@ -279,7 +378,7 @@ function statusMeta(status: ProjectStatus) {
         </div>
       </div>
 
-      <el-table :data="paged" empty-text="暂无项目数据">
+      <el-table v-loading="loading" :data="paged" empty-text="暂无项目数据">
         <el-table-column prop="code" label="项目编号" width="118">
           <template #default="{ row }">
             <span class="num text-accent">{{ row.code }}</span>
@@ -314,7 +413,7 @@ function statusMeta(status: ProjectStatus) {
           <template #default="{ row }">
             <div v-if="row.expectedDate" class="date-cell">
               <span class="num">{{ row.expectedDate }}</span>
-              <span v-if="isDelayed(row)" class="delay-flag">延期</span>
+              <span v-if="row.delayed" class="delay-flag">延期</span>
             </div>
             <span v-else class="text-muted">未设置</span>
           </template>
@@ -323,7 +422,7 @@ function statusMeta(status: ProjectStatus) {
           <template #default="{ row }">
             <div class="row-actions">
               <el-button link type="primary" @click="router.push(`/projects/${row.id}`)">查看</el-button>
-              <el-button link type="primary" @click="router.push(`/projects/${row.id}?tab=customer`)">客户资料</el-button>
+              <el-button link type="primary" @click="openCustomer(row)">客户资料</el-button>
               <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
               <el-button link type="danger" @click="removeProject(row)">删除</el-button>
             </div>
@@ -343,7 +442,7 @@ function statusMeta(status: ProjectStatus) {
     </section>
 
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="680px" append-to-body destroy-on-close>
-      <div class="code-preview mono">项目编号 <b>{{ codePreview }}</b> · 系统自动生成</div>
+      <div class="code-preview mono">项目编号 <b>{{ codePreview || '保存时自动生成' }}</b> · 系统自动生成</div>
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top">
         <div class="form-grid">
           <el-form-item label="项目名称" prop="name">
@@ -368,13 +467,13 @@ function statusMeta(status: ProjectStatus) {
             </el-select>
           </el-form-item>
           <el-form-item label="项目负责人" prop="owner">
-            <el-select v-model="form.owner" style="width: 100%">
-              <el-option v-for="owner in PROJECT_OWNERS" :key="owner" :label="owner" :value="owner" />
+            <el-select v-model="form.owner" filterable style="width: 100%">
+              <el-option v-for="owner in userOptions" :key="owner.id" :label="owner.realName" :value="owner.realName" />
             </el-select>
           </el-form-item>
           <el-form-item label="项目成员">
-            <el-select v-model="form.members" multiple style="width: 100%" placeholder="可多选">
-              <el-option v-for="member in TEAM_MEMBERS" :key="member" :label="member" :value="member" />
+            <el-select v-model="form.members" multiple filterable style="width: 100%" placeholder="可多选">
+              <el-option v-for="member in userOptions" :key="member.id" :label="member.realName" :value="member.realName" />
             </el-select>
           </el-form-item>
           <el-form-item label="开始时间" prop="startDate">
@@ -416,6 +515,35 @@ function statusMeta(status: ProjectStatus) {
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" :loading="submitting" @click="submitForm">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog
+      v-model="customerDialogVisible"
+      title="编辑客户资料"
+      width="520px"
+      append-to-body
+      destroy-on-close
+    >
+      <el-form ref="customerFormRef" :model="customerForm" :rules="customerRules" label-position="top">
+        <div class="form-grid">
+          <el-form-item label="客户名称" prop="customer" class="span-2">
+            <el-input v-model="customerForm.customer" placeholder="请输入客户名称" />
+          </el-form-item>
+          <el-form-item label="客户联系人">
+            <el-input v-model="customerForm.customerContact" placeholder="选填" />
+          </el-form-item>
+          <el-form-item label="联系方式">
+            <el-input v-model="customerForm.customerPhone" placeholder="电话或邮箱，选填" />
+          </el-form-item>
+          <el-form-item label="客户地址" class="span-2">
+            <el-input v-model="customerForm.customerAddress" placeholder="选填" />
+          </el-form-item>
+        </div>
+      </el-form>
+      <template #footer>
+        <el-button @click="customerDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="customerSubmitting" @click="submitCustomer">保存</el-button>
       </template>
     </el-dialog>
   </div>

@@ -33,3 +33,9 @@ export class ValidationError extends HttpError {
     super(400, 'VALIDATION_ERROR', message, details)
   }
 }
+
+export class ConflictError extends HttpError {
+  constructor(message = '数据状态冲突') {
+    super(409, 'CONFLICT', message)
+  }
+}

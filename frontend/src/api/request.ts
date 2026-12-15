@@ -42,7 +42,7 @@ service.interceptors.response.use(
   },
 )
 
-export function get<T>(url: string, params?: Record<string, unknown>) {
+export function get<T>(url: string, params?: object) {
   return service.get<unknown, ApiResponse<T>>(url, { params })
 }
 

@@ -17,7 +17,7 @@ authRouter.post('/login', async (req, res) => {
     throw new ValidationError(parsed.error.issues[0]?.message ?? '参数错误', parsed.error.issues)
   }
 
-  const result = await login(parsed.data.username, parsed.data.password)
+  const result = await login(parsed.data.username, parsed.data.password, { ip: req.ip })
   res.json({ code: 'OK', message: 'ok', data: result })
 })
 

@@ -1,22 +1,26 @@
 <script setup lang="ts">
-import { computed, reactive } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { users } from '@/mock/data'
+import { systemConfigApi } from '@/api/system-config'
+import { userApi } from '@/api/users'
+import type { SystemConfig, UserOption } from '@/types/domain'
 
 const heroTitle = '系统配置'
 
-const defaultConfig = {
+const config = reactive<SystemConfig>({
   codePrefix: 'P',
   codeSeparator: '-',
-  codeYear: '2026',
+  codeYear: String(new Date().getFullYear()),
   serialLength: 3,
   reminderDays: [30, 15, 7, 3, 1, 0],
   scanTime: '09:00',
   channels: ['inApp', 'desktop'],
-  extraReceivers: [] as string[],
-}
+  extraReceivers: [],
+})
 
-const config = reactive({ ...defaultConfig, reminderDays: [...defaultConfig.reminderDays], channels: [...defaultConfig.channels] })
+const loading = ref(false)
+const defaults = ref<SystemConfig | null>(null)
+const userOptions = ref<UserOption[]>([])
 
 const yearOptions = ['2025', '2026', '2027']
 const separatorOptions = [
@@ -28,7 +32,46 @@ const channelOptions = [
   { label: '站内通知', value: 'inApp' },
   { label: 'Electron 桌面通知', value: 'desktop' },
 ]
-const receiverOptions = computed(() => users.map((item) => item.realName))
+
+function applyConfig(value: SystemConfig) {
+  Object.assign(config, {
+    ...value,
+    reminderDays: [...value.reminderDays],
+    channels: [...value.channels],
+    extraReceivers: [...value.extraReceivers],
+  })
+}
+
+function snapshotConfig(): SystemConfig {
+  return {
+    ...config,
+    reminderDays: [...config.reminderDays],
+    channels: [...config.channels],
+    extraReceivers: [...config.extraReceivers],
+  }
+}
+
+async function loadConfig() {
+  loading.value = true
+  try {
+    const { data } = await systemConfigApi.get()
+    applyConfig(data)
+    defaults.value = snapshotConfig()
+  } catch {
+    // 请求层已统一提示
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadUserOptions() {
+  try {
+    const { data } = await userApi.options()
+    userOptions.value = data ?? []
+  } catch {
+    // 请求层已统一提示
+  }
+}
 
 const codePreview = computed(() => {
   const yearPart = config.codeYear === '无' ? '' : config.codeYear
@@ -44,7 +87,7 @@ const reminderSummary = computed(() => {
   return `到期前 ${sorted.filter((day) => day > 0).join(' / ')} 天及到期当天各提醒一次`
 })
 
-function saveConfig() {
+async function saveConfig() {
   if (!config.codePrefix.trim()) {
     ElMessage.warning('项目编号前缀不能为空')
     return
@@ -57,27 +100,39 @@ function saveConfig() {
     ElMessage.warning('请至少选择一个通知渠道')
     return
   }
-  ElMessage.success('系统配置已保存（示例数据，不会写入后端）')
+
+  try {
+    const { data } = await systemConfigApi.save(snapshotConfig())
+    applyConfig(data)
+    defaults.value = snapshotConfig()
+    ElMessage.success('系统配置已保存并立即生效')
+  } catch {
+    // 请求层已统一提示
+  }
 }
 
 function resetConfig() {
-  Object.assign(config, {
-    ...defaultConfig,
-    reminderDays: [...defaultConfig.reminderDays],
-    channels: [...defaultConfig.channels],
-  })
-  ElMessage.info('已恢复默认配置')
+  const snapshot = defaults.value
+  if (!snapshot) {
+    return
+  }
+  applyConfig(snapshot)
+  ElMessage.info('已恢复为服务器当前配置')
 }
+
+onMounted(() => {
+  void Promise.all([loadConfig(), loadUserOptions()])
+})
 </script>
 
 <template>
   <div class="page">
     <section class="panel page-hero">
       <div class="hero-main">
-        <p class="hero-kicker mono">SYSTEM SETTINGS · 示例数据</p>
+        <p class="hero-kicker mono">SYSTEM SETTINGS</p>
         <h1 class="hero-title">{{ heroTitle }}</h1>
         <p class="hero-desc">
-          配置项目编号生成规则与资源到期通知策略。当前页面为前端演示，保存操作不会写入后端。
+          配置项目编号生成规则与资源到期通知策略。保存后立即生效，并用于后续项目编号生成与每日到期扫描。
         </p>
         <div class="hero-meta">
           <span>项目编号规则</span>
@@ -93,7 +148,7 @@ function resetConfig() {
       </div>
     </section>
 
-    <div class="config-grid">
+    <div v-loading="loading" class="config-grid">
       <section class="panel section-panel">
         <header class="panel-head">
           <span class="panel-title">项目编号规则</span>
@@ -194,11 +249,11 @@ function resetConfig() {
           </el-form-item>
           <el-form-item label="额外接收人">
             <el-select v-model="config.extraReceivers" multiple filterable style="width: 100%" placeholder="选择额外接收人">
-              <el-option v-for="name in receiverOptions" :key="name" :label="name" :value="name" />
+              <el-option v-for="item in userOptions" :key="item.id" :label="item.realName" :value="item.id" />
             </el-select>
           </el-form-item>
         </el-form>
-        <p class="config-note">额外接收对象的配置方式仍待确认；一期默认仅通知资源负责人。</p>
+        <p class="config-note">额外接收人会同时收到资源到期通知；默认仍通知资源负责人。</p>
       </section>
 
       <section class="panel section-panel">

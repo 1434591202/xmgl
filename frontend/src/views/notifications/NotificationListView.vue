@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { notificationApi } from '@/api/notifications'
 import {
   NOTIFICATION_TYPE_META,
-  notifications,
   type NotificationItem,
   type NotificationType,
-} from '@/mock/data'
+} from '@/types/domain'
 
+const router = useRouter()
 const heroTitle = '站内通知'
 
 const readFilter = ref<'all' | 'unread' | 'read'>('all')
@@ -18,12 +20,15 @@ const typeOptions = Object.entries(NOTIFICATION_TYPE_META).map(([value, meta]) =
   label: meta.label,
 }))
 
-const unreadCount = computed(() => notifications.filter((item) => !item.read).length)
-const resourceCount = computed(() => notifications.filter((item) => item.type === 'resource').length)
-const projectCount = computed(() => notifications.filter((item) => item.type === 'project').length)
+const items = ref<NotificationItem[]>([])
+const unreadCount = ref(0)
+const loading = ref(false)
+
+const resourceCount = computed(() => items.value.filter((item) => item.type === 'resource').length)
+const projectCount = computed(() => items.value.filter((item) => item.type === 'project').length)
 
 const filtered = computed(() =>
-  notifications.filter((item) => {
+  items.value.filter((item) => {
     if (readFilter.value === 'unread' && item.read) {
       return false
     }
@@ -44,45 +49,94 @@ const iconMap: Record<NotificationType, string> = {
   system: 'Bell',
 }
 
-function markRead(item: NotificationItem) {
+async function loadNotifications() {
+  loading.value = true
+  try {
+    const { data } = await notificationApi.list({ page: 1, pageSize: 50 })
+    items.value = data.list ?? []
+    unreadCount.value = data.unreadCount ?? 0
+  } catch {
+    // 请求层已统一提示
+  } finally {
+    loading.value = false
+  }
+}
+
+async function markRead(item: NotificationItem) {
   if (item.read) {
     return
   }
-  item.read = true
-  ElMessage.success('已标记为已读（示例数据）')
-}
-
-function removeItem(item: NotificationItem) {
-  const index = notifications.findIndex((row) => row.id === item.id)
-  if (index >= 0) {
-    notifications.splice(index, 1)
+  try {
+    await notificationApi.markRead(item.id)
+    ElMessage.success('已标记为已读')
+    await loadNotifications()
+  } catch {
+    // 请求层已统一提示
   }
-  ElMessage.success('通知已删除（示例数据）')
 }
 
-function markAllRead() {
+async function openItem(item: NotificationItem) {
+  await markRead(item)
+  if (!item.relatedId) {
+    return
+  }
+  if (item.type === 'project') {
+    router.push('/projects')
+  } else if (item.type === 'followup') {
+    router.push('/followups')
+  }
+}
+
+async function removeItem(item: NotificationItem) {
+  try {
+    await ElMessageBox.confirm(`确认删除通知「${item.title}」？`, '删除通知', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+    })
+  } catch {
+    return
+  }
+
+  try {
+    await notificationApi.remove(item.id)
+    ElMessage.success('通知已删除')
+    await loadNotifications()
+  } catch {
+    // 请求层已统一提示
+  }
+}
+
+async function markAllRead() {
   if (!unreadCount.value) {
     ElMessage.info('当前没有未读通知')
     return
   }
-  notifications.forEach((item) => {
-    item.read = true
-  })
-  ElMessage.success('全部通知已标记为已读（示例数据）')
+  try {
+    const { data } = await notificationApi.markAllRead()
+    ElMessage.success(`已将 ${data.updated} 条通知标记为已读`)
+    await loadNotifications()
+  } catch {
+    // 请求层已统一提示
+  }
 }
+
+onMounted(() => {
+  void loadNotifications()
+})
 </script>
 
 <template>
   <div class="page">
     <section class="panel page-hero">
       <div class="hero-main">
-        <p class="hero-kicker mono">NOTIFICATION CENTER · 示例数据</p>
+        <p class="hero-kicker mono">NOTIFICATION CENTER</p>
         <h1 class="hero-title">{{ heroTitle }}</h1>
         <p class="hero-desc">
           查看与当前用户相关的项目动态、跟进提醒与资源到期通知。一期渠道为站内通知与 Electron 桌面通知。
         </p>
         <div class="hero-meta">
-          <span>全部 {{ notifications.length }}</span>
+          <span>全部 {{ items.length }}</span>
           <span class="hero-divider"></span>
           <span class="text-warn">未读 {{ unreadCount }}</span>
           <span class="hero-divider"></span>
@@ -96,7 +150,7 @@ function markAllRead() {
       </div>
     </section>
 
-    <section class="panel list-panel">
+    <section v-loading="loading" class="panel list-panel">
       <div class="toolbar">
         <div class="toolbar-left">
           <el-radio-group v-model="readFilter">
@@ -120,7 +174,7 @@ function markAllRead() {
           :key="item.id"
           class="notify-card"
           :class="{ unread: !item.read }"
-          @click="markRead(item)"
+          @click="openItem(item)"
         >
           <span class="notify-icon" :class="`type-${item.type}`">
             <el-icon><component :is="iconMap[item.type]" /></el-icon>

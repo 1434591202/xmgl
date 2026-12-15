@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { operationLogs, type LogCategory, type LogResult } from '@/mock/data'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { logApi } from '@/api/logs'
+import type { LogCategory, LogResult, OperationLog } from '@/types/domain'
 
 const heroTitle = '操作日志'
 
@@ -11,76 +12,112 @@ const resultFilter = ref<'all' | LogResult>('all')
 const page = ref(1)
 const pageSize = 10
 
-const businessCount = computed(() => operationLogs.filter((item) => item.category === 'business').length)
-const mcpCount = computed(() => operationLogs.filter((item) => item.category === 'mcp').length)
-const failedCount = computed(() => operationLogs.filter((item) => item.result === 'failed').length)
+const logs = ref<OperationLog[]>([])
+const total = ref(0)
+const loading = ref(false)
+const moduleOptions = ref<string[]>([])
 
-const moduleOptions = computed(() => {
-  const list = operationLogs.filter((item) => item.category === category.value).map((item) => item.module)
-  return Array.from(new Set(list))
-})
+const stats = reactive({ business: 0, mcp: 0, failed: 0 })
 
-const filtered = computed(() => {
-  const text = keyword.value.trim().toLowerCase()
-  return operationLogs.filter((item) => {
-    if (item.category !== category.value) {
-      return false
+const totalCount = computed(() => stats.business + stats.mcp)
+
+async function loadStats() {
+  try {
+    const [business, mcp, businessFailed, mcpFailed] = await Promise.all([
+      logApi.operation({ page: 1, pageSize: 1 }),
+      logApi.mcpCall({ page: 1, pageSize: 1 }),
+      logApi.operation({ result: 'failed', page: 1, pageSize: 1 }),
+      logApi.mcpCall({ result: 'failed', page: 1, pageSize: 1 }),
+    ])
+    stats.business = business.data.total ?? 0
+    stats.mcp = mcp.data.total ?? 0
+    stats.failed = (businessFailed.data.total ?? 0) + (mcpFailed.data.total ?? 0)
+  } catch {
+    // 请求层已统一提示
+  }
+}
+
+function mergeModules(list: OperationLog[]) {
+  const merged = new Set(moduleOptions.value)
+  list.forEach((item) => {
+    if (item.category === 'business' && item.module) {
+      merged.add(item.module)
     }
-    if (text) {
-      const hit = [item.user, item.action, item.target, item.detail].some((field) =>
-        field.toLowerCase().includes(text),
-      )
-      if (!hit) {
-        return false
-      }
-    }
-    if (moduleFilter.value !== 'all' && item.module !== moduleFilter.value) {
-      return false
-    }
-    if (resultFilter.value !== 'all' && item.result !== resultFilter.value) {
-      return false
-    }
-    return true
   })
-})
+  moduleOptions.value = Array.from(merged)
+}
 
-const paged = computed(() => {
-  const start = (page.value - 1) * pageSize
-  return filtered.value.slice(start, start + pageSize)
-})
-
-watch([category, keyword, moduleFilter, resultFilter], () => {
-  page.value = 1
-})
+async function loadLogs() {
+  loading.value = true
+  try {
+    const params = {
+      keyword: keyword.value.trim() || undefined,
+      result: resultFilter.value === 'all' ? undefined : resultFilter.value,
+      page: page.value,
+      pageSize,
+    }
+    if (category.value === 'business') {
+      const { data } = await logApi.operation({
+        ...params,
+        module: moduleFilter.value === 'all' ? undefined : moduleFilter.value,
+      })
+      logs.value = data.list ?? []
+      total.value = data.total ?? 0
+      mergeModules(data.list ?? [])
+    } else {
+      const { data } = await logApi.mcpCall(params)
+      logs.value = data.list ?? []
+      total.value = data.total ?? 0
+    }
+  } catch {
+    // 请求层已统一提示
+  } finally {
+    loading.value = false
+  }
+}
 
 watch(category, () => {
   moduleFilter.value = 'all'
 })
+
+watch([category, keyword, moduleFilter, resultFilter], () => {
+  if (page.value !== 1) {
+    page.value = 1
+  } else {
+    loadLogs()
+  }
+})
+
+watch(page, loadLogs)
 
 function resetFilters() {
   keyword.value = ''
   moduleFilter.value = 'all'
   resultFilter.value = 'all'
 }
+
+onMounted(() => {
+  void Promise.all([loadStats(), loadLogs()])
+})
 </script>
 
 <template>
   <div class="page">
     <section class="panel page-hero">
       <div class="hero-main">
-        <p class="hero-kicker mono">AUDIT TRAIL · 示例数据</p>
+        <p class="hero-kicker mono">AUDIT TRAIL</p>
         <h1 class="hero-title">{{ heroTitle }}</h1>
         <p class="hero-desc">
           查询关键业务操作与 MCP 工具调用记录。日志不包含密码、密钥或完整 Token；删除、合同转化与权限变更均保留审计信息。
         </p>
         <div class="hero-meta">
-          <span>日志总数 {{ operationLogs.length }}</span>
+          <span>日志总数 {{ totalCount }}</span>
           <span class="hero-divider"></span>
-          <span>业务操作 {{ businessCount }}</span>
+          <span>业务操作 {{ stats.business }}</span>
           <span class="hero-divider"></span>
-          <span>MCP 调用 {{ mcpCount }}</span>
+          <span>MCP 调用 {{ stats.mcp }}</span>
           <span class="hero-divider"></span>
-          <span class="text-danger">失败 {{ failedCount }}</span>
+          <span class="text-danger">失败 {{ stats.failed }}</span>
         </div>
       </div>
     </section>
@@ -105,11 +142,11 @@ function resetFilters() {
           <el-button text @click="resetFilters">重置</el-button>
         </div>
         <div class="toolbar-right">
-          <span class="panel-tag mono">{{ category === 'business' ? 'BUSINESS' : 'MCP' }} / {{ filtered.length }}</span>
+          <span class="panel-tag mono">{{ category === 'business' ? 'BUSINESS' : 'MCP' }} / {{ total }}</span>
         </div>
       </div>
 
-      <el-table v-if="category === 'business'" :data="paged" empty-text="暂无业务操作日志">
+      <el-table v-if="category === 'business'" v-loading="loading" :data="logs" empty-text="暂无业务操作日志">
         <el-table-column prop="time" label="时间" width="150">
           <template #default="{ row }"><span class="num">{{ row.time }}</span></template>
         </el-table-column>
@@ -130,7 +167,7 @@ function resetFilters() {
         <el-table-column prop="detail" label="详情" min-width="260" show-overflow-tooltip />
       </el-table>
 
-      <el-table v-else :data="paged" empty-text="暂无 MCP 调用日志">
+      <el-table v-else v-loading="loading" :data="logs" empty-text="暂无 MCP 调用日志">
         <el-table-column prop="time" label="时间" width="150">
           <template #default="{ row }"><span class="num">{{ row.time }}</span></template>
         </el-table-column>
@@ -147,7 +184,9 @@ function resetFilters() {
           </template>
         </el-table-column>
         <el-table-column label="耗时" width="90">
-          <template #default="{ row }"><span class="num">{{ row.duration }} ms</span></template>
+          <template #default="{ row }">
+            <span class="num">{{ row.duration != null ? `${row.duration} ms` : '—' }}</span>
+          </template>
         </el-table-column>
         <el-table-column label="Token 前缀" width="170">
           <template #default="{ row }"><span class="num">{{ row.tokenPrefix }}</span></template>
@@ -159,7 +198,7 @@ function resetFilters() {
         <el-pagination
           v-model:current-page="page"
           :page-size="pageSize"
-          :total="filtered.length"
+          :total="total"
           layout="total, prev, pager, next"
           background
         />

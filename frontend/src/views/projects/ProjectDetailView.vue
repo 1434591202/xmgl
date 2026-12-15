@@ -1,44 +1,81 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { useUserStore } from '@/stores/user'
+import { projectApi, type ProjectLogItem, type ProjectMember } from '@/api/projects'
+import { userApi } from '@/api/users'
 import {
   PROJECT_STATUS_META,
   RENEWAL_STATUS_META,
   RESOURCE_TYPE_META,
-  TEAM_MEMBERS,
   daysUntil,
-  followups,
-  isDelayed,
-  projectLogs,
-  projectProgressHistory,
-  projects,
-  resources,
   todayText,
   type Project,
+  type ProgressRecord,
   type RenewalStatus,
-  type ResourceType,
-} from '@/mock/data'
+  type ResourceItem,
+  type TagType,
+  type UserOption,
+} from '@/types/domain'
+
+interface SourceFollowupRecord {
+  id: string
+  time: string
+  person: string
+  content: string
+  feedback: string
+  result: string
+}
+
+interface SourceFollowupInfo {
+  id: string
+  code: string
+  name: string
+  customer: string
+  owner: string
+  records: SourceFollowupRecord[]
+}
 
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 
-const project = computed<Project | undefined>(() => projects.find((item) => item.id === Number(route.params.id)))
+interface StatusMeta {
+  label: string
+  tag: TagType
+}
+
+const projectId = computed(() => String(route.params.id ?? ''))
+const project = ref<Project | null>(null)
+const loading = ref(true)
+const relatedLoading = ref(false)
+
+const progressHistory = ref<ProgressRecord[]>([])
+const memberList = ref<ProjectMember[]>([])
+const operationLogs = ref<ProjectLogItem[]>([])
+const projectResources = ref<ResourceItem[]>([])
+const sourceFollowup = ref<SourceFollowupInfo | null>(null)
+const userOptions = ref<UserOption[]>([])
+
 const pageTitle = computed(() => project.value?.name ?? '项目详情')
 
 const activeTab = ref(typeof route.query.tab === 'string' ? route.query.tab : 'basic')
 
-const statusMeta = computed(() => (project.value ? PROJECT_STATUS_META[project.value.status] : PROJECT_STATUS_META.development))
+const statusMeta = computed<StatusMeta>(() => {
+  const status = project.value?.status
+  if (!status) {
+    return PROJECT_STATUS_META.development
+  }
+  const meta: StatusMeta | undefined = PROJECT_STATUS_META[status]
+  return meta || { label: status, tag: 'info' }
+})
 
-const progressHistory = computed(() => (project.value ? projectProgressHistory(project.value) : []))
-const logs = computed(() => (project.value ? projectLogs(project.value) : []))
-const projectResources = computed(() =>
-  project.value ? resources.filter((item) => item.projectName === project.value?.name) : [],
-)
-const sourceFollowup = computed(() =>
-  project.value?.sourceFollowupId ? followups.find((item) => item.id === project.value?.sourceFollowupId) : undefined,
+const memberCount = computed(() => memberList.value.length)
+const memberNames = computed(() => memberList.value.map((item) => item.realName || item.username))
+
+const operatorName = computed(
+  () => userStore.currentUser?.realName || userStore.currentUser?.username || '管理员',
 )
 
 const deliveryHint = computed(() => {
@@ -66,12 +103,24 @@ function expiryHint(date: string) {
   return { text: `${days} 天后到期`, danger: days <= 30 }
 }
 
-function resourceTypeMeta(type: ResourceType) {
-  return RESOURCE_TYPE_META[type]
+function resourceTypeMeta(type: string): StatusMeta {
+  const meta: StatusMeta | undefined = RESOURCE_TYPE_META[type]
+  return meta || { label: type, tag: 'info' }
 }
 
-function renewalMeta(status: RenewalStatus) {
-  return RENEWAL_STATUS_META[status]
+function renewalMeta(status: RenewalStatus): StatusMeta {
+  const meta: StatusMeta | undefined = RENEWAL_STATUS_META[status]
+  return meta || { label: status, tag: 'info' }
+}
+
+function logResultLabel(result: string) {
+  if (result === 'success') {
+    return '成功'
+  }
+  if (result === 'failed') {
+    return '失败'
+  }
+  return result || '—'
 }
 
 function openZentao() {
@@ -81,6 +130,94 @@ function openZentao() {
   }
   window.open(project.value.zentaoUrl, '_blank', 'noopener')
 }
+
+/* ---------------- 数据加载 ---------------- */
+
+async function loadUsers() {
+  try {
+    const { data } = await userApi.options()
+    userOptions.value = data ?? []
+  } catch {
+    userOptions.value = []
+  }
+}
+
+async function loadDetail() {
+  loading.value = true
+  try {
+    const { data } = await projectApi.detail(projectId.value)
+    project.value = data
+  } catch {
+    project.value = null
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadProgressLogs() {
+  try {
+    const { data } = await projectApi.progressLogs(projectId.value)
+    progressHistory.value = data ?? []
+  } catch {
+    progressHistory.value = []
+  }
+}
+
+async function loadMembers() {
+  try {
+    const { data } = await projectApi.members(projectId.value)
+    memberList.value = data ?? []
+  } catch {
+    memberList.value = []
+  }
+}
+
+async function loadOperationLogs() {
+  try {
+    const { data } = await projectApi.operationLogs(projectId.value, { page: 1, pageSize: 20 })
+    operationLogs.value = data.list ?? []
+  } catch {
+    operationLogs.value = []
+  }
+}
+
+async function loadResources() {
+  try {
+    const { data } = await projectApi.resources(projectId.value)
+    projectResources.value = (data ?? []) as ResourceItem[]
+  } catch {
+    projectResources.value = []
+  }
+}
+
+async function loadSourceFollowup() {
+  try {
+    const { data } = await projectApi.sourceFollowup(projectId.value)
+    sourceFollowup.value = (data ?? null) as unknown as SourceFollowupInfo | null
+  } catch {
+    sourceFollowup.value = null
+  }
+}
+
+async function loadRelated() {
+  relatedLoading.value = true
+  try {
+    await Promise.all([loadProgressLogs(), loadMembers(), loadOperationLogs(), loadResources(), loadSourceFollowup()])
+  } finally {
+    relatedLoading.value = false
+  }
+}
+
+async function refresh() {
+  await loadDetail()
+  if (project.value) {
+    await loadRelated()
+  }
+}
+
+onMounted(() => {
+  void Promise.all([loadUsers(), refresh()])
+})
 
 /* ---------------- 添加进度记录 ---------------- */
 
@@ -92,6 +229,7 @@ interface ProgressForm {
 }
 
 const progressDialogVisible = ref(false)
+const progressSubmitting = ref(false)
 const progressFormRef = ref<FormInstance>()
 
 const progressForm = reactive<ProgressForm>({
@@ -109,19 +247,18 @@ const progressRules: FormRules<ProgressForm> = {
 }
 
 const progressPersonOptions = computed(() => {
-  const operatorName = userStore.currentUser?.realName || userStore.currentUser?.username || '管理员'
-  return Array.from(new Set([operatorName, ...(project.value?.members ?? [])]))
+  const names = userOptions.value.map((item) => item.realName)
+  return Array.from(new Set([operatorName.value, ...names]))
 })
 
 function openProgressDialog() {
   if (!project.value) {
     return
   }
-  const operatorName = userStore.currentUser?.realName || userStore.currentUser?.username || '管理员'
   Object.assign(progressForm, {
     progress: project.value.progress,
     date: todayText(),
-    person: project.value.members.includes(operatorName) ? operatorName : project.value.owner,
+    person: operatorName.value,
     note: '',
   })
   progressDialogVisible.value = true
@@ -134,23 +271,27 @@ async function submitProgress() {
     return
   }
 
-  const history = [...projectProgressHistory(project.value)]
-  history.push({
-    time: progressForm.date,
-    progress: progressForm.progress,
-    person: progressForm.person,
-    note: progressForm.note.trim(),
-  })
-
-  project.value.progressHistory = history
-  project.value.progress = progressForm.progress
-  progressDialogVisible.value = false
-  ElMessage.success('进度记录已添加（示例数据）')
+  progressSubmitting.value = true
+  try {
+    await projectApi.addProgressLog(projectId.value, {
+      progress: progressForm.progress,
+      note: progressForm.note.trim(),
+      reportedAt: progressForm.date || undefined,
+    })
+    progressDialogVisible.value = false
+    ElMessage.success('进度记录已添加')
+    await refresh()
+  } catch {
+    /* 请求异常已由请求层统一提示 */
+  } finally {
+    progressSubmitting.value = false
+  }
 }
 
 /* ---------------- 项目成员管理 ---------------- */
 
 const memberDialogVisible = ref(false)
+const memberSubmitting = ref(false)
 const memberFormRef = ref<FormInstance>()
 const memberForm = reactive({
   members: [] as string[],
@@ -161,7 +302,7 @@ const memberRules: FormRules<typeof memberForm> = {
 }
 
 const availableMembers = computed(() =>
-  TEAM_MEMBERS.filter((name) => !(project.value?.members ?? []).includes(name)),
+  userOptions.value.map((item) => item.realName).filter((name) => name && !memberNames.value.includes(name)),
 )
 
 function openMemberDialog() {
@@ -176,33 +317,51 @@ async function submitMembers() {
     return
   }
 
-  project.value.members = Array.from(new Set([...project.value.members, ...memberForm.members]))
-  memberDialogVisible.value = false
-  ElMessage.success(`已添加 ${memberForm.members.length} 名项目成员（示例数据）`)
+  memberSubmitting.value = true
+  try {
+    await projectApi.setMembers(projectId.value, {
+      members: Array.from(new Set([...memberNames.value, ...memberForm.members])),
+    })
+    memberDialogVisible.value = false
+    ElMessage.success(`已添加 ${memberForm.members.length} 名项目成员`)
+    await Promise.all([loadMembers(), loadDetail()])
+  } catch {
+    /* 请求异常已由请求层统一提示 */
+  } finally {
+    memberSubmitting.value = false
+  }
 }
 
-async function removeMember(name: string) {
+async function removeMember(member: ProjectMember) {
   if (!project.value) {
     return
   }
-  if (name === project.value.owner) {
+  if (member.userId === project.value.ownerId) {
     ElMessage.warning('项目负责人不能移除')
     return
   }
 
   try {
-    await ElMessageBox.confirm(`确认将 ${name} 移出项目成员？`, '提示', { type: 'warning' })
+    await ElMessageBox.confirm(`确认将 ${member.realName || member.username} 移出项目成员？`, '提示', {
+      type: 'warning',
+    })
   } catch {
     return
   }
 
-  project.value.members = project.value.members.filter((member) => member !== name)
-  ElMessage.success('成员已移除（示例数据）')
+  try {
+    await projectApi.removeMember(projectId.value, member.userId)
+    ElMessage.success('成员已移除')
+    await Promise.all([loadMembers(), loadDetail()])
+  } catch {
+    /* 请求异常已由请求层统一提示 */
+  }
 }
 
 /* ---------------- 客户资料 ---------------- */
 
 const customerDialogVisible = ref(false)
+const customerSubmitting = ref(false)
 const customerFormRef = ref<FormInstance>()
 const customerForm = reactive({
   customer: '',
@@ -235,19 +394,27 @@ async function submitCustomer() {
     return
   }
 
-  Object.assign(project.value, {
-    customer: customerForm.customer.trim(),
-    customerContact: customerForm.customerContact.trim(),
-    customerPhone: customerForm.customerPhone.trim(),
-    customerAddress: customerForm.customerAddress.trim(),
-  })
-  customerDialogVisible.value = false
-  ElMessage.success('客户资料已更新（示例数据）')
+  customerSubmitting.value = true
+  try {
+    await projectApi.updateCustomer(projectId.value, {
+      customer: customerForm.customer.trim(),
+      customerContact: customerForm.customerContact.trim(),
+      customerPhone: customerForm.customerPhone.trim(),
+      customerAddress: customerForm.customerAddress.trim(),
+    })
+    customerDialogVisible.value = false
+    ElMessage.success('客户资料已更新')
+    await loadDetail()
+  } catch {
+    /* 请求异常已由请求层统一提示 */
+  } finally {
+    customerSubmitting.value = false
+  }
 }
 </script>
 
 <template>
-  <div v-if="project" class="page">
+  <div v-if="project" v-loading="loading" class="page">
     <section class="panel page-hero">
       <div class="hero-main">
         <p class="hero-kicker mono">{{ project.code }} · {{ project.category }}</p>
@@ -257,9 +424,9 @@ async function submitCustomer() {
         </p>
         <div class="hero-meta">
           <el-tag :type="statusMeta.tag" size="small" effect="plain">{{ statusMeta.label }}</el-tag>
-          <span v-if="isDelayed(project)" class="delay-chip">已延期</span>
+          <span v-if="project.delayed" class="delay-chip">已延期</span>
           <span class="hero-divider"></span>
-          <span>成员 {{ project.members.length }} 人</span>
+          <span>成员 {{ memberCount }} 人</span>
           <span class="hero-divider"></span>
           <span>资源 {{ projectResources.length }} 项</span>
         </div>
@@ -297,8 +464,8 @@ async function submitCustomer() {
         </div>
         <div class="summary-item">
           <span class="summary-label">项目成员</span>
-          <span class="summary-value">{{ project.members.length }} 人</span>
-          <span class="summary-hint text-soft">{{ project.members.join('、') }}</span>
+          <span class="summary-value">{{ memberCount }} 人</span>
+          <span class="summary-hint text-soft">{{ memberNames.join('、') || '暂无成员' }}</span>
         </div>
       </div>
     </section>
@@ -341,19 +508,21 @@ async function submitCustomer() {
           </dl>
         </el-tab-pane>
 
-        <el-tab-pane :label="`项目成员 (${project.members.length})`" name="members">
+        <el-tab-pane :label="`项目成员 (${memberCount})`" name="members">
           <div class="tab-toolbar">
             <span class="text-soft">负责人固定参与项目，其他成员可随时调整</span>
             <el-button type="primary" size="small" @click="openMemberDialog">添加成员</el-button>
           </div>
-          <div class="member-grid">
-            <div v-for="member in project.members" :key="member" class="member-card">
-              <span class="member-avatar">{{ member.slice(0, 1) }}</span>
+          <div v-if="memberCount" class="member-grid">
+            <div v-for="member in memberList" :key="member.userId" class="member-card">
+              <span class="member-avatar">{{ (member.realName || member.username).slice(0, 1) }}</span>
               <div class="member-info">
-                <strong>{{ member }}</strong>
-                <span class="text-soft">{{ member === project.owner ? '项目负责人' : '项目成员' }}</span>
+                <strong>{{ member.realName || member.username }}</strong>
+                <span class="text-soft">{{ member.userId === project.ownerId ? '项目负责人' : '项目成员' }}</span>
               </div>
-              <el-tag v-if="member === project.owner" type="primary" size="small" effect="plain">负责人</el-tag>
+              <el-tag v-if="member.userId === project.ownerId" type="primary" size="small" effect="plain">
+                负责人
+              </el-tag>
               <el-button
                 v-else
                 class="member-remove"
@@ -366,6 +535,7 @@ async function submitCustomer() {
               </el-button>
             </div>
           </div>
+          <el-empty v-else description="该项目暂无成员" />
         </el-tab-pane>
 
         <el-tab-pane :label="`进度历史 (${progressHistory.length})`" name="progress">
@@ -373,7 +543,7 @@ async function submitCustomer() {
             <span class="text-soft">按时间倒序记录每次进度调整</span>
             <el-button type="primary" size="small" @click="openProgressDialog">添加进度记录</el-button>
           </div>
-          <el-timeline class="detail-timeline">
+          <el-timeline v-if="progressHistory.length" class="detail-timeline">
             <el-timeline-item
               v-for="record in progressHistory.slice().reverse()"
               :key="`${record.time}-${record.progress}`"
@@ -390,10 +560,11 @@ async function submitCustomer() {
               </div>
             </el-timeline-item>
           </el-timeline>
+          <el-empty v-else description="暂无进度记录" />
         </el-tab-pane>
 
         <el-tab-pane :label="`项目资源 (${projectResources.length})`" name="resources">
-          <el-table v-if="projectResources.length" :data="projectResources">
+          <el-table v-if="projectResources.length" v-loading="relatedLoading" :data="projectResources">
             <el-table-column prop="name" label="资源名称" min-width="170" />
             <el-table-column label="类型" width="110">
               <template #default="{ row }">
@@ -431,7 +602,12 @@ async function submitCustomer() {
                 <h3 class="source-title">{{ sourceFollowup.name }}</h3>
                 <p class="text-soft">客户 {{ sourceFollowup.customer }} · 跟进人 {{ sourceFollowup.owner }}</p>
               </div>
-              <el-tag type="success" size="small" effect="plain">已转正式项目</el-tag>
+              <div class="source-actions">
+                <el-tag type="success" size="small" effect="plain">已转正式项目</el-tag>
+                <el-button link type="primary" @click="router.push(`/followups/${sourceFollowup.id}`)">
+                  查看跟进详情
+                </el-button>
+              </div>
             </div>
             <el-timeline class="detail-timeline">
               <el-timeline-item
@@ -453,10 +629,10 @@ async function submitCustomer() {
         </el-tab-pane>
 
         <el-tab-pane label="操作日志" name="logs">
-          <el-timeline class="detail-timeline">
+          <el-timeline v-if="operationLogs.length" class="detail-timeline">
             <el-timeline-item
-              v-for="log in logs"
-              :key="`${log.time}-${log.action}`"
+              v-for="log in operationLogs"
+              :key="log.id"
               :timestamp="log.time"
               placement="top"
               color="#3b82f6"
@@ -464,10 +640,11 @@ async function submitCustomer() {
               <div class="timeline-card">
                 <p class="text-strong">{{ log.action }}</p>
                 <p class="timeline-meta">{{ log.note }}</p>
-                <p class="timeline-meta">操作人 {{ log.user }}</p>
+                <p class="timeline-meta">操作人 {{ log.user }} · 结果 {{ logResultLabel(log.result) }}</p>
               </div>
             </el-timeline-item>
           </el-timeline>
+          <el-empty v-else description="暂无操作日志" />
         </el-tab-pane>
       </el-tabs>
     </section>
@@ -501,7 +678,7 @@ async function submitCustomer() {
             />
           </el-form-item>
           <el-form-item label="更新人" prop="person" class="span-2">
-            <el-select v-model="progressForm.person" style="width: 100%">
+            <el-select v-model="progressForm.person" disabled style="width: 100%">
               <el-option v-for="name in progressPersonOptions" :key="name" :label="name" :value="name" />
             </el-select>
           </el-form-item>
@@ -517,7 +694,7 @@ async function submitCustomer() {
       </el-form>
       <template #footer>
         <el-button @click="progressDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitProgress">保存记录</el-button>
+        <el-button type="primary" :loading="progressSubmitting" @click="submitProgress">保存记录</el-button>
       </template>
     </el-dialog>
 
@@ -543,7 +720,14 @@ async function submitCustomer() {
       </el-form>
       <template #footer>
         <el-button @click="memberDialogVisible = false">取消</el-button>
-        <el-button type="primary" :disabled="!availableMembers.length" @click="submitMembers">添加</el-button>
+        <el-button
+          type="primary"
+          :loading="memberSubmitting"
+          :disabled="!availableMembers.length"
+          @click="submitMembers"
+        >
+          添加
+        </el-button>
       </template>
     </el-dialog>
 
@@ -572,12 +756,14 @@ async function submitCustomer() {
       </el-form>
       <template #footer>
         <el-button @click="customerDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitCustomer">保存</el-button>
+        <el-button type="primary" :loading="customerSubmitting" @click="submitCustomer">保存</el-button>
       </template>
     </el-dialog>
   </div>
 
-  <el-result v-else icon="warning" title="项目不存在" sub-title="该项目可能已被删除或尚未创建">
+  <div v-else-if="loading" v-loading="true" class="page loading-placeholder"></div>
+
+  <el-result v-else icon="warning" title="项目不存在" sub-title="该项目可能已被删除，或当前账号没有访问权限">
     <template #extra>
       <el-button type="primary" @click="router.push('/projects')">返回项目列表</el-button>
     </template>
@@ -595,6 +781,10 @@ async function submitCustomer() {
   flex: 0 0 auto;
   gap: 10px;
   align-items: center;
+}
+
+.loading-placeholder {
+  min-height: 320px;
 }
 
 .delay-chip {
@@ -824,6 +1014,13 @@ async function submitCustomer() {
 .source-head .text-soft {
   margin: 0;
   font-size: 12px;
+}
+
+.source-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
 }
 
 @media (max-width: 1200px) {

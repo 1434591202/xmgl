@@ -1,7 +1,9 @@
 import { Router } from 'express'
-import { notImplemented } from '../../utils/not-implemented'
 import { requirePermission } from '../../middleware/auth'
+import { listPermissionGroups } from '../roles/service'
 
 export const permissionsRouter = Router()
 
-permissionsRouter.get('/', requirePermission('role:manage'), notImplemented)
+permissionsRouter.get('/', requirePermission('system:role'), async (_req, res) => {
+  res.json({ code: 'OK', message: 'ok', data: await listPermissionGroups() })
+})

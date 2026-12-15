@@ -1,52 +1,66 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
-import {
-  PROJECT_STATUS_META,
-  daysUntil,
-  followups,
-  notifications,
-  projectStats,
-  projects,
-  todayText,
-} from '@/mock/data'
+import { dashboardApi } from '@/api/dashboard'
+import { PROJECT_STATUS_META, daysUntil, todayText, type DashboardData } from '@/types/domain'
 
 const router = useRouter()
 const userStore = useUserStore()
 const heroTitle = '项目运行总览'
 
+const data = ref<DashboardData | null>(null)
+const loading = ref(false)
+
 const displayName = computed(() => userStore.currentUser?.realName || userStore.currentUser?.username || '管理员')
-const stats = projectStats()
+
+const stats = computed(
+  () =>
+    data.value?.stats ?? {
+      total: 0,
+      development: 0,
+      maintenance: 0,
+      following: 0,
+      expiring: 0,
+      expired: 0,
+      delayed: 0,
+    },
+)
 
 const statCards = computed(() => [
-  { label: '项目总数', value: stats.total, foot: '涵盖全部状态', icon: 'Folder' },
-  { label: '开发中项目', value: stats.development, foot: '开发中 + 测试中', icon: 'DataLine' },
-  { label: '维护中项目', value: stats.maintenance, foot: '处于维保周期', icon: 'Tools' },
-  { label: '未签合同跟进', value: stats.following, foot: '跟进中项目', icon: 'Promotion' },
-  { label: '30 天内到期资源', value: stats.expiring, foot: '需安排续费', icon: 'AlarmClock' },
-  { label: '已过期资源', value: stats.expired, foot: '需立即处理', icon: 'Warning' },
+  { label: '项目总数', value: stats.value.total, foot: '涵盖全部状态', icon: 'Folder' },
+  { label: '开发中项目', value: stats.value.development, foot: '开发中 + 测试中', icon: 'DataLine' },
+  { label: '维护中项目', value: stats.value.maintenance, foot: '处于维保周期', icon: 'Tools' },
+  { label: '未签合同跟进', value: stats.value.following, foot: '跟进中项目', icon: 'Promotion' },
+  { label: '30 天内到期资源', value: stats.value.expiring, foot: '需安排续费', icon: 'AlarmClock' },
+  { label: '已过期资源', value: stats.value.expired, foot: '需立即处理', icon: 'Warning' },
 ])
 
 const displayValues = computed(() => statCards.value.map((item) => item.value))
 
-const activeProjects = computed(() =>
-  projects.filter((item) => item.status === 'development' || item.status === 'testing' || item.status === 'maintenance').slice(0, 5),
-)
+const myProjects = computed(() => data.value?.myProjects ?? [])
 
-const avgProgress = computed(() => {
-  const list = projects.filter((item) => item.status === 'development' || item.status === 'testing')
-  if (!list.length) {
-    return 0
+const avgProgress = computed(() => data.value?.avgProgress ?? 0)
+
+const pendingFollowups = computed(() => data.value?.pendingFollowups ?? [])
+
+const recentNotifications = computed(() => data.value?.recentNotifications ?? [])
+
+const unreadCount = computed(() => data.value?.unreadCount ?? 0)
+
+async function loadDashboard() {
+  loading.value = true
+  try {
+    const { data: result } = await dashboardApi.get()
+    data.value = result
+  } catch {
+    data.value = null
+  } finally {
+    loading.value = false
   }
-  return Math.round(list.reduce((sum, item) => sum + item.progress, 0) / list.length)
-})
+}
 
-const pendingFollowups = computed(() => followups.filter((item) => item.followStatus === 'following').slice(0, 4))
-
-const recentNotifications = computed(() => notifications.slice(0, 5))
-
-const unreadCount = computed(() => notifications.filter((item) => !item.read).length)
+onMounted(loadDashboard)
 
 function signHint(date: string) {
   const days = daysUntil(date)
@@ -62,8 +76,12 @@ function signHint(date: string) {
   return { text: `${days} 天后`, danger: days <= 7 }
 }
 
-function goProject(id: number) {
+function goProject(id: string) {
   router.push(`/projects/${id}`)
+}
+
+function goFollowup(id: string) {
+  router.push(`/followups/${id}`)
 }
 
 function goNotifications() {
@@ -72,13 +90,13 @@ function goNotifications() {
 </script>
 
 <template>
-  <div class="page">
+  <div v-loading="loading" class="page">
     <section class="panel page-hero dashboard-hero">
       <div class="hero-main">
         <p class="hero-kicker mono">OPERATION OVERVIEW · {{ todayText() }}</p>
         <h1 class="hero-title">{{ heroTitle }}</h1>
         <p class="hero-desc">
-          项目、跟进、资源与到期提醒集中呈现。当前为前端演示数据，未连接后端接口，操作仅保存在本次会话中。
+          项目、跟进、资源与到期提醒集中呈现，数据来自服务端统计，随业务操作实时更新。
         </p>
         <div class="hero-meta">
           <span class="live-dot"></span>
@@ -86,7 +104,7 @@ function goNotifications() {
           <span class="hero-divider"></span>
           <span>当前账号 {{ displayName }}</span>
           <span class="hero-divider"></span>
-          <span>示例数据</span>
+          <span>实时数据</span>
         </div>
       </div>
 
@@ -120,7 +138,7 @@ function goNotifications() {
           <router-link to="/projects" class="panel-tag mono">PROJECTS / 全部</router-link>
         </header>
         <div class="row-list">
-          <div v-for="item in activeProjects" :key="item.id" class="list-row" @click="goProject(item.id)">
+          <div v-for="item in myProjects" :key="item.id" class="list-row" @click="goProject(item.id)">
             <div class="row-main">
               <div class="row-title-line">
                 <span class="row-title">{{ item.name }}</span>
@@ -137,6 +155,7 @@ function goNotifications() {
               </div>
             </div>
           </div>
+          <div v-if="!myProjects.length" class="empty-hint">暂无项目</div>
         </div>
       </section>
 
@@ -146,7 +165,7 @@ function goNotifications() {
           <router-link to="/followups" class="panel-tag mono">FOLLOWUPS / 全部</router-link>
         </header>
         <div class="row-list">
-          <div v-for="item in pendingFollowups" :key="item.id" class="list-row" @click="router.push('/followups')">
+          <div v-for="item in pendingFollowups" :key="item.id" class="list-row" @click="goFollowup(item.id)">
             <div class="row-main">
               <div class="row-title-line">
                 <span class="row-title">{{ item.name }}</span>

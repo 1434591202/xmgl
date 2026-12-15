@@ -1,32 +1,36 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+import { tokenApi } from '@/api/tokens'
+import { roleApi } from '@/api/roles'
+import { projectApi } from '@/api/projects'
 import {
-  MCP_SCOPES,
   TOKEN_STATUS_META,
-  projects,
-  shiftDate,
-  todayText,
-  tokens,
-  type McpToken,
+  type McpTokenItem,
+  type Project,
   type TokenStatus,
-} from '@/mock/data'
+} from '@/types/domain'
 
 const heroTitle = 'MCP Token'
 
 const keyword = ref('')
 const statusFilter = ref<'all' | TokenStatus>('all')
 
+const tokens = ref<McpTokenItem[]>([])
+const permissionOptions = ref<{ value: string; label: string }[]>([])
+const projectOptions = ref<Project[]>([])
+const loading = ref(false)
+
 const summary = computed(() => ({
-  active: tokens.filter((item) => item.status === 'active').length,
-  expired: tokens.filter((item) => item.status === 'expired').length,
-  revoked: tokens.filter((item) => item.status === 'revoked').length,
+  active: tokens.value.filter((item) => item.status === 'active').length,
+  expired: tokens.value.filter((item) => item.status === 'expired').length,
+  revoked: tokens.value.filter((item) => item.status === 'revoked').length,
 }))
 
 const filtered = computed(() => {
   const text = keyword.value.trim().toLowerCase()
-  return tokens.filter((item) => {
-    if (text && ![item.name, item.prefix, item.projectScope].some((field) => field.toLowerCase().includes(text))) {
+  return tokens.value.filter((item) => {
+    if (text && ![item.name, item.prefix, item.projectScope].some((field) => (field ?? '').toLowerCase().includes(text))) {
       return false
     }
     if (statusFilter.value !== 'all' && item.status !== statusFilter.value) {
@@ -37,11 +41,43 @@ const filtered = computed(() => {
 })
 
 function scopeLabel(value: string) {
-  return MCP_SCOPES.find((item) => item.value === value)?.label ?? value
+  return permissionOptions.value.find((item) => item.value === value)?.label ?? value
 }
 
 function tokenStatusMeta(status: TokenStatus) {
   return TOKEN_STATUS_META[status]
+}
+
+async function loadTokens() {
+  loading.value = true
+  try {
+    const { data } = await tokenApi.list()
+    tokens.value = data ?? []
+  } catch {
+    // 请求层已统一提示
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadPermissionOptions() {
+  try {
+    const { data } = await roleApi.permissionGroups()
+    permissionOptions.value = (data ?? []).flatMap((group) =>
+      group.items.map((item) => ({ value: item.value, label: item.label })),
+    )
+  } catch {
+    // 请求层已统一提示
+  }
+}
+
+async function loadProjects() {
+  try {
+    const { data } = await projectApi.list({ pageSize: 200 })
+    projectOptions.value = data.list ?? []
+  } catch {
+    // 请求层已统一提示
+  }
 }
 
 /* ---------------- 创建 Token ---------------- */
@@ -50,8 +86,8 @@ interface TokenForm {
   name: string
   validity: number
   scopes: string[]
-  projectScope: string
-  projectNames: string[]
+  scopeType: 'all' | 'owned' | 'specified'
+  projectIds: string[]
 }
 
 const dialogVisible = ref(false)
@@ -59,35 +95,25 @@ const formRef = ref<FormInstance>()
 const form = reactive<TokenForm>({
   name: '',
   validity: 90,
-  scopes: ['project:read'],
-  projectScope: '全部项目',
-  projectNames: [],
+  scopes: [],
+  scopeType: 'all',
+  projectIds: [],
 })
 
 const rules: FormRules<TokenForm> = {
   name: [{ required: true, message: '请输入 Token 名称', trigger: 'blur' }],
 }
 
-const projectNames = computed(() => projects.map((item) => item.name))
-
 function openCreate() {
   Object.assign(form, {
     name: '',
     validity: 90,
-    scopes: ['project:read'],
-    projectScope: '全部项目',
-    projectNames: [],
+    scopes: [],
+    scopeType: 'all' as 'all' | 'owned' | 'specified',
+    projectIds: [],
   })
   dialogVisible.value = true
   formRef.value?.clearValidate()
-}
-
-const resultVisible = ref(false)
-const fullToken = ref('')
-
-function generateToken() {
-  const random = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)
-  return `pos_sk_${random.slice(0, 32)}`
 }
 
 async function submitToken() {
@@ -99,44 +125,33 @@ async function submitToken() {
     ElMessage.warning('请至少选择一项授权权限')
     return
   }
-  if (form.projectScope === '指定项目' && !form.projectNames.length) {
+  if (form.scopeType === 'specified' && !form.projectIds.length) {
     ElMessage.warning('请选择 Token 可访问的项目')
     return
   }
 
-  const value = generateToken()
-  fullToken.value = value
-  const scopeText =
-    form.projectScope === '指定项目' ? `指定项目（${form.projectNames.length} 个）` : form.projectScope
-
-  const id = tokens.reduce((max, item) => Math.max(max, item.id), 0) + 1
-  tokens.unshift({
-    id,
-    name: form.name,
-    prefix: `${value.slice(0, 12)}…${value.slice(-2)}`,
-    scopes: [...form.scopes],
-    projectScope: scopeText,
-    createdAt: todayText(),
-    expireAt: shiftDate(form.validity),
-    lastUsedAt: '—',
-    status: 'active',
-  })
-
-  dialogVisible.value = false
-  resultVisible.value = true
-  ElMessage.success('Token 已创建，完整值仅展示一次（示例数据）')
-}
-
-async function copyToken() {
   try {
-    await navigator.clipboard.writeText(fullToken.value)
-    ElMessage.success('Token 已复制到剪贴板')
+    const { data } = await tokenApi.create({
+      name: form.name,
+      expiresInDays: form.validity,
+      scopes: form.scopes,
+      scopeType: form.scopeType,
+      projectIds: form.scopeType === 'specified' ? form.projectIds : undefined,
+    })
+    dialogVisible.value = false
+    await loadTokens()
+    ElMessageBox.alert(
+      `完整 Token：${data.token}（该 Token 仅显示一次，关闭后无法再次查看，请立即复制保存）`,
+      'Token 创建成功',
+      { confirmButtonText: '我已复制', type: 'warning' },
+    )
+    ElMessage.success('Token 已创建')
   } catch {
-    ElMessage.warning('当前环境无法访问剪贴板，请手动选择复制')
+    // 请求层已统一提示
   }
 }
 
-async function revokeToken(row: McpToken) {
+async function revokeToken(row: McpTokenItem) {
   try {
     await ElMessageBox.confirm(`确认撤销「${row.name}」？撤销后使用该 Token 的调用将立即失败。`, '撤销 Token', {
       type: 'warning',
@@ -146,16 +161,26 @@ async function revokeToken(row: McpToken) {
   } catch {
     return
   }
-  row.status = 'revoked'
-  ElMessage.success('Token 已撤销（示例数据）')
+
+  try {
+    await tokenApi.revoke(row.id)
+    ElMessage.success('Token 已撤销')
+    await loadTokens()
+  } catch {
+    // 请求层已统一提示
+  }
 }
+
+onMounted(() => {
+  void Promise.all([loadTokens(), loadPermissionOptions(), loadProjects()])
+})
 </script>
 
 <template>
   <div class="page">
     <section class="panel page-hero">
       <div class="hero-main">
-        <p class="hero-kicker mono">MCP ACCESS · 示例数据</p>
+        <p class="hero-kicker mono">MCP ACCESS</p>
         <h1 class="hero-title">{{ heroTitle }}</h1>
         <p class="hero-desc">
           为共享 MCP 服务创建个人 Token，设置有效期、授权权限与项目范围。完整 Token 仅在创建成功时展示一次，服务端仅保存哈希。
@@ -189,7 +214,7 @@ async function revokeToken(row: McpToken) {
         </div>
       </div>
 
-      <el-table :data="filtered" empty-text="暂无 Token">
+      <el-table v-loading="loading" :data="filtered" empty-text="暂无 Token">
         <el-table-column prop="name" label="名称" min-width="140">
           <template #default="{ row }"><span class="text-strong">{{ row.name }}</span></template>
         </el-table-column>
@@ -254,20 +279,20 @@ async function revokeToken(row: McpToken) {
             </el-select>
           </el-form-item>
           <el-form-item label="项目数据范围" class="span-2">
-            <el-select v-model="form.projectScope" style="width: 100%">
-              <el-option label="全部项目" value="全部项目" />
-              <el-option label="负责或参与的项目" value="负责或参与的项目" />
-              <el-option label="指定项目" value="指定项目" />
+            <el-select v-model="form.scopeType" style="width: 100%">
+              <el-option label="全部项目" value="all" />
+              <el-option label="负责或参与的项目" value="owned" />
+              <el-option label="指定项目" value="specified" />
             </el-select>
           </el-form-item>
-          <el-form-item v-if="form.projectScope === '指定项目'" label="选择项目" class="span-2">
-            <el-select v-model="form.projectNames" multiple filterable style="width: 100%" placeholder="选择可访问的项目">
-              <el-option v-for="name in projectNames" :key="name" :label="name" :value="name" />
+          <el-form-item v-if="form.scopeType === 'specified'" label="选择项目" class="span-2">
+            <el-select v-model="form.projectIds" multiple filterable style="width: 100%" placeholder="选择可访问的项目">
+              <el-option v-for="item in projectOptions" :key="item.id" :label="item.name" :value="item.id" />
             </el-select>
           </el-form-item>
           <el-form-item label="授权权限" class="span-2">
             <el-checkbox-group v-model="form.scopes" class="scope-group">
-              <el-checkbox v-for="item in MCP_SCOPES" :key="item.value" :value="item.value">
+              <el-checkbox v-for="item in permissionOptions" :key="item.value" :value="item.value">
                 {{ item.label }}
                 <span class="perm-code mono">{{ item.value }}</span>
               </el-checkbox>
@@ -278,20 +303,6 @@ async function revokeToken(row: McpToken) {
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" @click="submitToken">创建 Token</el-button>
-      </template>
-    </el-dialog>
-
-    <el-dialog v-model="resultVisible" title="Token 创建成功" width="560px" append-to-body>
-      <el-alert
-        type="warning"
-        :closable="false"
-        show-icon
-        title="请立即复制保存，关闭后无法再次查看完整 Token。"
-      />
-      <div class="token-value num">{{ fullToken }}</div>
-      <template #footer>
-        <el-button @click="resultVisible = false">关闭</el-button>
-        <el-button type="primary" @click="copyToken">复制 Token</el-button>
       </template>
     </el-dialog>
   </div>
@@ -362,19 +373,6 @@ async function revokeToken(row: McpToken) {
   margin-left: 6px;
   font-size: 10px;
   color: var(--app-text-muted);
-}
-
-.token-value {
-  margin-top: 16px;
-  padding: 14px 16px;
-  font-size: 13px;
-  line-height: 1.7;
-  color: var(--app-accent-text);
-  word-break: break-all;
-  background: rgba(34, 211, 238, 0.06);
-  border: 1px solid rgba(34, 211, 238, 0.28);
-  border-radius: 4px;
-  user-select: all;
 }
 
 @media (max-width: 640px) {

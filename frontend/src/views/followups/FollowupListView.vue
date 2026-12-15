@@ -1,28 +1,31 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
+import { followupApi } from '@/api/followups'
+import { userApi } from '@/api/users'
 import {
   CONTRACT_STATUS_META,
   FOLLOW_STATUS_META,
   PROJECT_CATEGORIES,
-  PROJECT_OWNERS,
   daysUntil,
-  followups,
-  nextFollowupCode,
-  nextProjectCode,
-  projects,
   shiftDate,
   todayText,
   type ContractStatus,
   type FollowStatus,
   type Followup,
-} from '@/mock/data'
+  type FollowupRecord,
+  type UserOption,
+} from '@/types/domain'
 
 const userStore = useUserStore()
 const router = useRouter()
 const heroTitle = '跟进统筹'
+
+const rows = ref<Followup[]>([])
+const owners = ref<UserOption[]>([])
+const loading = ref(false)
 
 const keyword = ref('')
 const contractFilter = ref<'all' | ContractStatus>('all')
@@ -39,8 +42,10 @@ const followOptions = Object.entries(FOLLOW_STATUS_META).map(([value, meta]) => 
   label: meta.label,
 }))
 
+const ownerNames = computed(() => owners.value.map((item) => item.realName || item.username))
+
 const summary = computed(() => {
-  const following = followups.filter((item) => item.followStatus === 'following')
+  const following = rows.value.filter((item) => item.followStatus === 'following')
   const soon = following.filter((item) => {
     const days = daysUntil(item.expectedSignDate)
     return days !== null && days <= 7
@@ -48,17 +53,17 @@ const summary = computed(() => {
   return {
     following: following.length,
     soon,
-    converted: followups.filter((item) => item.followStatus === 'converted').length,
-    cancelled: followups.filter((item) => item.followStatus === 'cancelled').length,
+    converted: rows.value.filter((item) => item.followStatus === 'converted').length,
+    cancelled: rows.value.filter((item) => item.followStatus === 'cancelled').length,
   }
 })
 
 const filtered = computed(() => {
   const text = keyword.value.trim().toLowerCase()
-  return followups.filter((item) => {
+  return rows.value.filter((item) => {
     if (text) {
       const hit = [item.code, item.name, item.customer, item.contact].some((field) =>
-        field.toLowerCase().includes(text),
+        (field || '').toLowerCase().includes(text),
       )
       if (!hit) {
         return false
@@ -83,7 +88,10 @@ watch([keyword, contractFilter, followFilter], () => {
   page.value = 1
 })
 
-const operator = computed(() => userStore.currentUser?.realName || userStore.currentUser?.username || '管理员')
+function defaultOwner() {
+  const current = userStore.currentUser?.realName || userStore.currentUser?.username || ''
+  return ownerNames.value.includes(current) ? current : ownerNames.value[0] ?? ''
+}
 
 function signHint(date: string) {
   const days = daysUntil(date)
@@ -100,7 +108,7 @@ function signHint(date: string) {
 }
 
 function canConvert(item: Followup) {
-  return item.followStatus === 'following' && item.contractStatus !== 'cancelled'
+  return item.followStatus === 'following' && item.contractStatus !== 'cancelled' && !item.projectId
 }
 
 function contractMeta(status: ContractStatus) {
@@ -111,13 +119,41 @@ function followMeta(status: FollowStatus) {
   return FOLLOW_STATUS_META[status]
 }
 
+/* ---------------- 数据加载 ---------------- */
+
+async function loadList() {
+  loading.value = true
+  try {
+    const { data } = await followupApi.list({ pageSize: 200 })
+    rows.value = data.list
+  } catch {
+    rows.value = []
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadOwners() {
+  try {
+    const { data } = await userApi.options()
+    owners.value = data
+  } catch {
+    owners.value = []
+  }
+}
+
+onMounted(() => {
+  loadList()
+  loadOwners()
+})
+
 /* ---------------- 详情入口 ---------------- */
 
 function openDetail(row: Followup) {
   router.push(`/followups/${row.id}`)
 }
 
-/* ---------------- 新增跟进项目 ---------------- */
+/* ---------------- 新增 / 编辑跟进项目 ---------------- */
 
 interface FollowupForm {
   name: string
@@ -134,7 +170,8 @@ interface FollowupForm {
 }
 
 const createVisible = ref(false)
-const editingId = ref<number | null>(null)
+const editingId = ref<string | null>(null)
+const submitting = ref(false)
 const createFormRef = ref<FormInstance>()
 const dialogTitle = computed(() => (editingId.value ? '编辑跟进项目' : '新增跟进项目'))
 const createForm = reactive<FollowupForm>({
@@ -143,7 +180,7 @@ const createForm = reactive<FollowupForm>({
   contact: '',
   contactPhone: '',
   customerAddress: '',
-  owner: PROJECT_OWNERS[0],
+  owner: '',
   devStartDate: todayText(),
   expectedSignDate: shiftDate(30),
   progress: 0,
@@ -166,7 +203,7 @@ function openCreate() {
     contact: '',
     contactPhone: '',
     customerAddress: '',
-    owner: PROJECT_OWNERS[0],
+    owner: defaultOwner(),
     devStartDate: todayText(),
     expectedSignDate: shiftDate(30),
     progress: 0,
@@ -202,55 +239,43 @@ async function submitCreate() {
     return
   }
 
-  if (editingId.value) {
-    const target = followups.find((item) => item.id === editingId.value)
-    if (target) {
-      Object.assign(target, {
-        name: createForm.name,
-        customer: createForm.customer,
-        contact: createForm.contact,
-        contactPhone: createForm.contactPhone,
-        customerAddress: createForm.customerAddress,
-        owner: createForm.owner,
-        devStartDate: createForm.devStartDate,
-        expectedSignDate: createForm.expectedSignDate,
-        progress: createForm.progress,
-        zentaoUrl: createForm.zentaoUrl,
-        remark: createForm.remark,
-      })
+  submitting.value = true
+  try {
+    const payload = {
+      name: createForm.name.trim(),
+      customer: createForm.customer.trim(),
+      contact: createForm.contact.trim(),
+      contactPhone: createForm.contactPhone.trim(),
+      customerAddress: createForm.customerAddress.trim(),
+      owner: createForm.owner,
+      devStartDate: createForm.devStartDate || null,
+      expectedSignDate: createForm.expectedSignDate || null,
+      progress: createForm.progress,
+      zentaoUrl: createForm.zentaoUrl.trim(),
+      remark: createForm.remark.trim(),
+    }
+
+    if (editingId.value) {
+      const targetId = editingId.value
+      await followupApi.update(targetId, payload)
+      ElMessage.success('跟进项目已更新')
+    } else {
+      await followupApi.create(payload)
+      page.value = 1
+      ElMessage.success('跟进项目已创建')
     }
     createVisible.value = false
-    ElMessage.success('跟进项目已更新（示例数据）')
-    return
+    await loadList()
+  } catch {
+    /* 请求层已统一提示 */
+  } finally {
+    submitting.value = false
   }
-
-  const id = followups.reduce((max, item) => Math.max(max, item.id), 0) + 1
-  followups.unshift({
-    id,
-    code: nextFollowupCode(),
-    name: createForm.name,
-    customer: createForm.customer,
-    contact: createForm.contact,
-    contactPhone: createForm.contactPhone,
-    customerAddress: createForm.customerAddress,
-    owner: createForm.owner,
-    devStartDate: createForm.devStartDate,
-    expectedSignDate: createForm.expectedSignDate,
-    contractStatus: 'unsigned',
-    followStatus: 'following',
-    progress: createForm.progress,
-    zentaoUrl: createForm.zentaoUrl,
-    remark: createForm.remark,
-    records: [],
-  })
-  createVisible.value = false
-  page.value = 1
-  ElMessage.success('跟进项目已创建（示例数据）')
 }
 
 async function removeFollowup(row: Followup) {
   try {
-    await ElMessageBox.confirm(`确认删除跟进项目「${row.name}」？示例环境仅从当前列表移除。`, '删除跟进项目', {
+    await ElMessageBox.confirm(`确认删除跟进项目「${row.name}」？删除后不可恢复。`, '删除跟进项目', {
       type: 'warning',
       confirmButtonText: '删除',
       cancelButtonText: '取消',
@@ -259,11 +284,90 @@ async function removeFollowup(row: Followup) {
     return
   }
 
-  const index = followups.findIndex((item) => item.id === row.id)
-  if (index >= 0) {
-    followups.splice(index, 1)
+  try {
+    await followupApi.remove(row.id)
+    ElMessage.success('跟进项目已删除')
+  } catch {
+    /* 请求层已统一提示（如已转正式项目会返回 409） */
   }
-  ElMessage.success('跟进项目已删除（示例数据）')
+  await loadList()
+}
+
+/* ---------------- 跟进记录 ---------------- */
+
+const recordsVisible = ref(false)
+const recordsLoading = ref(false)
+const recordsTarget = ref<Followup | null>(null)
+const records = ref<FollowupRecord[]>([])
+const recordFormRef = ref<FormInstance>()
+const recordSubmitting = ref(false)
+const recordForm = reactive({
+  content: '',
+  feedback: '',
+  nextTime: '',
+  result: '',
+  progress: 0,
+})
+
+const recordRules: FormRules<typeof recordForm> = {
+  content: [{ required: true, message: '请填写跟进内容', trigger: 'blur' }],
+}
+
+async function loadRecords(id: string) {
+  recordsLoading.value = true
+  try {
+    const { data } = await followupApi.records(id)
+    records.value = data
+  } catch {
+    records.value = []
+  } finally {
+    recordsLoading.value = false
+  }
+}
+
+async function openRecords(row: Followup) {
+  recordsTarget.value = row
+  records.value = []
+  Object.assign(recordForm, {
+    content: '',
+    feedback: '',
+    nextTime: '',
+    result: '',
+    progress: row.progress,
+  })
+  recordsVisible.value = true
+  recordFormRef.value?.clearValidate()
+  await loadRecords(row.id)
+}
+
+async function submitRecord() {
+  const target = recordsTarget.value
+  if (!target) {
+    return
+  }
+  const valid = await recordFormRef.value?.validate().catch(() => false)
+  if (!valid) {
+    return
+  }
+
+  recordSubmitting.value = true
+  try {
+    await followupApi.addRecord(target.id, {
+      content: recordForm.content.trim(),
+      feedback: recordForm.feedback.trim(),
+      nextTime: recordForm.nextTime || null,
+      result: recordForm.result.trim(),
+      progress: recordForm.progress,
+    })
+    ElMessage.success('跟进记录已添加')
+    Object.assign(recordForm, { content: '', feedback: '', nextTime: '', result: '' })
+    recordFormRef.value?.clearValidate()
+    await Promise.all([loadRecords(target.id), loadList()])
+  } catch {
+    /* 请求层已统一提示 */
+  } finally {
+    recordSubmitting.value = false
+  }
 }
 
 /* ---------------- 转正式项目 ---------------- */
@@ -279,13 +383,14 @@ interface ConvertForm {
 }
 
 const convertVisible = ref(false)
+const convertSubmitting = ref(false)
 const convertFormRef = ref<FormInstance>()
 const convertTarget = ref<Followup | null>(null)
 const convertForm = reactive<ConvertForm>({
   projectName: '',
   customer: '',
   category: PROJECT_CATEGORIES[0],
-  owner: PROJECT_OWNERS[0],
+  owner: '',
   expectedDate: shiftDate(90),
   progress: 0,
   remark: '',
@@ -293,8 +398,6 @@ const convertForm = reactive<ConvertForm>({
 
 const convertRules: FormRules<ConvertForm> = {
   projectName: [{ required: true, message: '请输入项目名称', trigger: 'blur' }],
-  customer: [{ required: true, message: '请输入客户名称', trigger: 'blur' }],
-  owner: [{ required: true, message: '请选择项目负责人', trigger: 'change' }],
   expectedDate: [{ required: true, message: '请选择预计交付时间', trigger: 'change' }],
 }
 
@@ -327,7 +430,8 @@ async function openConvert(row: Followup) {
 }
 
 async function submitConvert() {
-  if (!convertTarget.value) {
+  const source = convertTarget.value
+  if (!source) {
     return
   }
   const valid = await convertFormRef.value?.validate().catch(() => false)
@@ -335,46 +439,24 @@ async function submitConvert() {
     return
   }
 
-  const source = convertTarget.value
-  const id = projects.reduce((max, item) => Math.max(max, item.id), 0) + 1
-  const code = nextProjectCode()
-  projects.unshift({
-    id,
-    code,
-    name: convertForm.projectName,
-    customer: convertForm.customer,
-    category: convertForm.category,
-    status: 'development',
-    owner: convertForm.owner,
-    members: [convertForm.owner],
-    customerContact: source.contact,
-    customerPhone: source.contactPhone,
-    customerAddress: source.customerAddress,
-    startDate: source.devStartDate,
-    expectedDate: convertForm.expectedDate,
-    actualDate: null,
-    progress: convertForm.progress,
-    zentaoUrl: source.zentaoUrl,
-    remark: convertForm.remark,
-    createdAt: todayText(),
-    sourceFollowupId: source.id,
-  })
-
-  source.followStatus = 'converted'
-  source.projectId = id
-  source.contractStatus = 'signed'
-  source.records.push({
-    id: source.records.reduce((max, item) => Math.max(max, item.id), 0) + 1,
-    time: todayText(),
-    person: operator.value,
-    content: `转为正式项目 ${code}`,
-    feedback: '正式项目已创建，跟进记录全部保留。',
-    nextTime: '',
-    result: '已转正式项目',
-  })
-
-  convertVisible.value = false
-  ElMessage.success('已完成转化，正式项目已创建（示例数据）')
+  convertSubmitting.value = true
+  try {
+    const { data } = await followupApi.convert(source.id, {
+      name: convertForm.projectName.trim(),
+      category: convertForm.category,
+      owner: convertForm.owner,
+      startDate: source.devStartDate || undefined,
+      expectedDate: convertForm.expectedDate || undefined,
+      remark: convertForm.remark.trim(),
+    })
+    convertVisible.value = false
+    ElMessage.success(`已转为正式项目 ${data.code}`)
+    await loadList()
+  } catch {
+    /* 请求层已统一提示 */
+  } finally {
+    convertSubmitting.value = false
+  }
 }
 
 function resetFilters() {
@@ -388,7 +470,7 @@ function resetFilters() {
   <div class="page">
     <section class="panel page-hero">
       <div class="hero-main">
-        <p class="hero-kicker mono">FOLLOW-UP CONTROL · 示例数据</p>
+        <p class="hero-kicker mono">FOLLOW-UP CONTROL · 实时数据</p>
         <h1 class="hero-title">{{ heroTitle }}</h1>
         <p class="hero-desc">
           跟踪尚未签订合同但已进入开发期的项目，维护合同状态、跟进记录，并在条件满足时转为正式项目。
@@ -427,7 +509,7 @@ function resetFilters() {
         </div>
       </div>
 
-      <el-table :data="paged" empty-text="暂无跟进项目">
+      <el-table v-loading="loading" :data="paged" empty-text="暂无跟进项目">
         <el-table-column prop="code" label="跟进编号" width="112">
           <template #default="{ row }">
             <span class="num text-accent">{{ row.code }}</span>
@@ -479,11 +561,12 @@ function resetFilters() {
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="212" fixed="right">
+        <el-table-column label="操作" width="252" fixed="right">
           <template #default="{ row }">
             <div class="row-actions">
               <el-button link type="primary" @click="openDetail(row)">详情</el-button>
               <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
+              <el-button link type="primary" @click="openRecords(row)">记录</el-button>
               <el-button v-if="canConvert(row)" link type="warning" @click="openConvert(row)">转正式</el-button>
               <el-button link type="danger" @click="removeFollowup(row)">删除</el-button>
             </div>
@@ -522,7 +605,7 @@ function resetFilters() {
           </el-form-item>
           <el-form-item label="跟进负责人" prop="owner">
             <el-select v-model="createForm.owner" style="width: 100%">
-              <el-option v-for="owner in PROJECT_OWNERS" :key="owner" :label="owner" :value="owner" />
+              <el-option v-for="owner in ownerNames" :key="owner" :label="owner" :value="owner" />
             </el-select>
           </el-form-item>
           <el-form-item label="开发进度">
@@ -561,7 +644,9 @@ function resetFilters() {
       </el-form>
       <template #footer>
         <el-button @click="createVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitCreate">{{ editingId ? '保存' : '创建' }}</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitCreate">
+          {{ editingId ? '保存' : '创建' }}
+        </el-button>
       </template>
     </el-dialog>
 
@@ -574,17 +659,17 @@ function resetFilters() {
           <el-form-item label="项目名称" prop="projectName">
             <el-input v-model="convertForm.projectName" />
           </el-form-item>
-          <el-form-item label="客户名称" prop="customer">
-            <el-input v-model="convertForm.customer" />
+          <el-form-item label="客户名称">
+            <el-input v-model="convertForm.customer" disabled />
           </el-form-item>
           <el-form-item label="项目分类">
             <el-select v-model="convertForm.category" style="width: 100%">
               <el-option v-for="category in PROJECT_CATEGORIES" :key="category" :label="category" :value="category" />
             </el-select>
           </el-form-item>
-          <el-form-item label="项目负责人" prop="owner">
+          <el-form-item label="项目负责人">
             <el-select v-model="convertForm.owner" style="width: 100%">
-              <el-option v-for="owner in PROJECT_OWNERS" :key="owner" :label="owner" :value="owner" />
+              <el-option v-for="owner in ownerNames" :key="owner" :label="owner" :value="owner" />
             </el-select>
           </el-form-item>
           <el-form-item label="预计交付时间" prop="expectedDate">
@@ -596,14 +681,7 @@ function resetFilters() {
             />
           </el-form-item>
           <el-form-item label="当前进度">
-            <el-input-number
-              v-model="convertForm.progress"
-              :min="0"
-              :max="100"
-              :step="5"
-              controls-position="right"
-              style="width: 100%"
-            />
+            <el-input-number v-model="convertForm.progress" :min="0" :max="100" disabled style="width: 100%" />
           </el-form-item>
           <el-form-item label="项目备注" class="span-2">
             <el-input v-model="convertForm.remark" type="textarea" :rows="2" />
@@ -612,9 +690,79 @@ function resetFilters() {
       </el-form>
       <template #footer>
         <el-button @click="convertVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitConvert">确认转化</el-button>
+        <el-button type="primary" :loading="convertSubmitting" @click="submitConvert">确认转化</el-button>
       </template>
     </el-dialog>
+
+    <el-drawer v-model="recordsVisible" size="520px" append-to-body destroy-on-close>
+      <template #header>
+        <div class="drawer-head">
+          <span class="panel-title">跟进记录</span>
+          <span class="panel-tag mono">{{ recordsTarget?.code }}</span>
+        </div>
+      </template>
+
+      <div v-loading="recordsLoading" class="drawer-body">
+        <el-timeline v-if="records.length" class="record-timeline">
+          <el-timeline-item
+            v-for="record in records"
+            :key="record.id"
+            :timestamp="record.time"
+            placement="top"
+            color="#22d3ee"
+          >
+            <div class="record-card">
+              <p class="text-strong">{{ record.content }}</p>
+              <p class="record-meta">客户反馈：{{ record.feedback || '—' }}</p>
+              <p class="record-meta">
+                跟进人 {{ record.person }} · 结果 {{ record.result || '已记录' }}
+                <template v-if="record.nextTime"> · 下次 {{ record.nextTime }}</template>
+              </p>
+            </div>
+          </el-timeline-item>
+        </el-timeline>
+        <el-empty v-else description="暂无跟进记录" :image-size="72" />
+
+        <div class="record-form-wrap">
+          <el-form ref="recordFormRef" :model="recordForm" :rules="recordRules" label-position="top">
+            <div class="form-grid">
+              <el-form-item label="跟进内容" prop="content" class="span-2">
+                <el-input v-model="recordForm.content" type="textarea" :rows="2" placeholder="本次沟通内容" />
+              </el-form-item>
+              <el-form-item label="客户反馈">
+                <el-input v-model="recordForm.feedback" placeholder="选填" />
+              </el-form-item>
+              <el-form-item label="下次跟进时间">
+                <el-date-picker
+                  v-model="recordForm.nextTime"
+                  type="date"
+                  value-format="YYYY-MM-DD"
+                  placeholder="可留空"
+                  style="width: 100%"
+                />
+              </el-form-item>
+              <el-form-item label="跟进结果">
+                <el-input v-model="recordForm.result" placeholder="例如：待客户评审" />
+              </el-form-item>
+              <el-form-item label="更新进度">
+                <el-input-number
+                  v-model="recordForm.progress"
+                  :min="0"
+                  :max="100"
+                  :step="5"
+                  controls-position="right"
+                  style="width: 100%"
+                />
+              </el-form-item>
+            </div>
+          </el-form>
+          <div class="drawer-actions">
+            <el-button @click="recordsVisible = false">关闭</el-button>
+            <el-button type="primary" :loading="recordSubmitting" @click="submitRecord">添加记录</el-button>
+          </div>
+        </div>
+      </div>
+    </el-drawer>
   </div>
 </template>
 
@@ -696,6 +844,51 @@ function resetFilters() {
   background: rgba(34, 211, 238, 0.06);
   border: 1px dashed rgba(34, 211, 238, 0.26);
   border-radius: 4px;
+}
+
+.drawer-head {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.drawer-body {
+  min-height: 120px;
+}
+
+.record-timeline {
+  padding: 4px 4px 0;
+}
+
+.record-card {
+  padding: 12px 14px;
+  background: var(--app-surface-1);
+  border: 1px solid var(--app-border-soft);
+  border-radius: 4px;
+}
+
+.record-card .text-strong {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.record-meta {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--app-text-muted);
+}
+
+.record-form-wrap {
+  padding-top: 12px;
+  border-top: 1px dashed var(--app-border-soft);
+}
+
+.drawer-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
 }
 
 @media (max-width: 640px) {

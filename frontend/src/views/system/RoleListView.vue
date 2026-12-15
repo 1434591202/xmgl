@@ -1,39 +1,76 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+import { roleApi, type RolePayload } from '@/api/roles'
 import {
-  ALL_PERMISSIONS,
   DATA_SCOPE_META,
-  PERMISSION_GROUPS,
-  roles,
   type DataScope,
   type PermissionGroup,
   type RoleItem,
-} from '@/mock/data'
+} from '@/types/domain'
 
 const heroTitle = '角色与权限'
 
-const selectedId = ref(roles[0].id)
-const selected = computed<RoleItem>(() => roles.find((item) => item.id === selectedId.value) ?? roles[0])
+const roles = ref<RoleItem[]>([])
+const permissionGroups = ref<PermissionGroup[]>([])
+const loading = ref(false)
+const selectedId = ref('')
+
+const emptyRole: RoleItem = {
+  id: '',
+  name: '',
+  code: '',
+  description: '',
+  dataScope: 'self',
+  memberCount: 0,
+  builtin: false,
+  permissions: [],
+}
+
+const selected = computed<RoleItem>(
+  () => roles.value.find((item) => item.id === selectedId.value) ?? emptyRole,
+)
 
 const dataScopeOptions = Object.entries(DATA_SCOPE_META).map(([value, label]) => ({
   value: value as DataScope,
   label,
 }))
 
+const allPermissions = computed(() =>
+  permissionGroups.value.flatMap((group) => group.items.map((item) => item.value)),
+)
+
 const summary = computed(() => ({
-  total: roles.length,
-  builtin: roles.filter((item) => item.builtin).length,
-  permissions: ALL_PERMISSIONS.length,
-  members: roles.reduce((sum, item) => sum + item.memberCount, 0),
+  total: roles.value.length,
+  builtin: roles.value.filter((item) => item.builtin).length,
+  permissions: allPermissions.value.length,
+  members: roles.value.reduce((sum, item) => sum + item.memberCount, 0),
 }))
 
+const draft = reactive({
+  name: '',
+  description: '',
+  dataScope: 'self' as DataScope,
+  permissions: [] as string[],
+})
+
+watch(
+  selected,
+  (role) => {
+    draft.name = role.name
+    draft.description = role.description
+    draft.dataScope = role.dataScope
+    draft.permissions = [...role.permissions]
+  },
+  { immediate: true },
+)
+
 function isGroupChecked(group: PermissionGroup) {
-  return group.items.every((item) => selected.value.permissions.includes(item.value))
+  return group.items.every((item) => draft.permissions.includes(item.value))
 }
 
 function toggleGroup(group: PermissionGroup, checked: boolean | string | number) {
-  const current = new Set(selected.value.permissions)
+  const current = new Set(draft.permissions)
   group.items.forEach((item) => {
     if (checked) {
       current.add(item.value)
@@ -41,11 +78,63 @@ function toggleGroup(group: PermissionGroup, checked: boolean | string | number)
       current.delete(item.value)
     }
   })
-  selected.value.permissions = ALL_PERMISSIONS.filter((value) => current.has(value))
+  draft.permissions = allPermissions.value.filter((value) => current.has(value))
 }
 
-function saveRole() {
-  ElMessage.success(`「${selected.value.name}」权限已保存（示例数据）`)
+async function loadRoles() {
+  loading.value = true
+  try {
+    const { data } = await roleApi.list()
+    roles.value = data ?? []
+    if (!roles.value.some((item) => item.id === selectedId.value)) {
+      selectedId.value = roles.value[0]?.id ?? ''
+    }
+  } catch {
+    // 请求层已统一提示
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadPermissionGroups() {
+  try {
+    const { data } = await roleApi.permissionGroups()
+    permissionGroups.value = data ?? []
+  } catch {
+    // 请求层已统一提示
+  }
+}
+
+async function saveRole() {
+  const role = selected.value
+  if (!role.id) {
+    return
+  }
+  if (!draft.name.trim()) {
+    ElMessage.warning('角色名称不能为空')
+    return
+  }
+
+  try {
+    const payload: Partial<RolePayload> = {}
+    if (draft.name !== role.name) {
+      payload.name = draft.name
+    }
+    if (draft.description !== role.description) {
+      payload.description = draft.description
+    }
+    if (draft.dataScope !== role.dataScope) {
+      payload.dataScope = draft.dataScope
+    }
+    if (Object.keys(payload).length) {
+      await roleApi.update(role.id, payload)
+    }
+    await roleApi.setPermissions(role.id, draft.permissions)
+    ElMessage.success(`「${draft.name}」角色信息与权限已保存`)
+    await loadRoles()
+  } catch {
+    // 请求层已统一提示
+  }
 }
 
 /* ---------------- 新增角色 ---------------- */
@@ -82,37 +171,35 @@ async function submitRole() {
   if (!valid) {
     return
   }
-  if (roles.some((item) => item.code === form.code)) {
-    ElMessage.warning('角色编码已存在')
-    return
+
+  try {
+    const { data } = await roleApi.create({
+      name: form.name,
+      code: form.code,
+      description: form.description,
+      dataScope: form.dataScope,
+    })
+    dialogVisible.value = false
+    selectedId.value = data.id
+    ElMessage.success('角色已创建')
+    await loadRoles()
+  } catch {
+    // 请求层已统一提示
   }
-  const id = roles.reduce((max, item) => Math.max(max, item.id), 0) + 1
-  roles.push({
-    id,
-    name: form.name,
-    code: form.code,
-    description: form.description,
-    dataScope: form.dataScope,
-    memberCount: 0,
-    builtin: false,
-    permissions: [],
-  })
-  selectedId.value = id
-  dialogVisible.value = false
-  ElMessage.success('角色已创建（示例数据）')
 }
 
 async function removeRole() {
-  if (selected.value.builtin) {
+  const role = selected.value
+  if (role.builtin) {
     ElMessage.warning('内置角色不可删除')
     return
   }
-  if (roles.length <= 1) {
+  if (roles.value.length <= 1) {
     ElMessage.warning('至少保留一个角色')
     return
   }
   try {
-    await ElMessageBox.confirm(`确认删除角色「${selected.value.name}」？`, '删除角色', {
+    await ElMessageBox.confirm(`确认删除角色「${role.name}」？`, '删除角色', {
       type: 'warning',
       confirmButtonText: '删除',
       cancelButtonText: '取消',
@@ -120,20 +207,27 @@ async function removeRole() {
   } catch {
     return
   }
-  const index = roles.findIndex((item) => item.id === selected.value.id)
-  if (index >= 0) {
-    roles.splice(index, 1)
+
+  try {
+    await roleApi.remove(role.id)
+    ElMessage.success('角色已删除')
+    selectedId.value = ''
+    await loadRoles()
+  } catch {
+    // 请求层已统一提示
   }
-  selectedId.value = roles[0].id
-  ElMessage.success('角色已删除（示例数据）')
 }
+
+onMounted(() => {
+  void Promise.all([loadRoles(), loadPermissionGroups()])
+})
 </script>
 
 <template>
   <div class="page">
     <section class="panel page-hero">
       <div class="hero-main">
-        <p class="hero-kicker mono">ROLE & PERMISSION · 示例数据</p>
+        <p class="hero-kicker mono">ROLE &amp; PERMISSION</p>
         <h1 class="hero-title">{{ heroTitle }}</h1>
         <p class="hero-desc">
           维护角色与权限点，配置菜单、功能与数据范围。后端接口与查询层会再次校验权限，界面隐藏不作为安全边界。
@@ -153,7 +247,7 @@ async function removeRole() {
       </div>
     </section>
 
-    <div class="role-layout">
+    <div v-loading="loading" class="role-layout">
       <section class="panel section-panel role-list-panel">
         <header class="panel-head">
           <span class="panel-title">角色列表</span>
@@ -193,13 +287,13 @@ async function removeRole() {
         <el-form label-position="top" class="role-form">
           <div class="form-grid">
             <el-form-item label="角色名称">
-              <el-input v-model="selected.name" />
+              <el-input v-model="draft.name" />
             </el-form-item>
             <el-form-item label="角色编码">
-              <el-input v-model="selected.code" disabled />
+              <el-input :model-value="selected.code" disabled />
             </el-form-item>
             <el-form-item label="数据范围">
-              <el-select v-model="selected.dataScope" style="width: 100%">
+              <el-select v-model="draft.dataScope" style="width: 100%">
                 <el-option v-for="item in dataScopeOptions" :key="item.value" :label="item.label" :value="item.value" />
               </el-select>
             </el-form-item>
@@ -207,18 +301,18 @@ async function removeRole() {
               <el-input :model-value="`${selected.memberCount} 人`" disabled />
             </el-form-item>
             <el-form-item label="角色说明" class="span-2">
-              <el-input v-model="selected.description" type="textarea" :rows="2" />
+              <el-input v-model="draft.description" type="textarea" :rows="2" />
             </el-form-item>
           </div>
         </el-form>
 
         <div class="permission-head">
           <h3>功能权限</h3>
-          <span class="panel-tag mono">已选 {{ selected.permissions.length }} / {{ summary.permissions }}</span>
+          <span class="panel-tag mono">已选 {{ draft.permissions.length }} / {{ summary.permissions }}</span>
         </div>
 
         <div class="permission-groups">
-          <article v-for="group in PERMISSION_GROUPS" :key="group.key" class="permission-group">
+          <article v-for="group in permissionGroups" :key="group.key" class="permission-group">
             <header class="group-head">
               <el-checkbox
                 :model-value="isGroupChecked(group)"
@@ -232,7 +326,7 @@ async function removeRole() {
               <el-checkbox
                 v-for="item in group.items"
                 :key="item.value"
-                v-model="selected.permissions"
+                v-model="draft.permissions"
                 :value="item.value"
               >
                 {{ item.label }}

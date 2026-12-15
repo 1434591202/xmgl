@@ -1,18 +1,18 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import {
-  PROJECT_OWNERS,
-  PROJECT_STATUS_META,
-  daysUntil,
-  isDelayed,
-  projects,
-  type Project,
-} from '@/mock/data'
+import { coordinationApi, type CoordinationProject } from '@/api/coordination'
+import { userApi } from '@/api/users'
+import { PROJECT_STATUS_META, daysUntil, type Project, type TagType, type UserOption } from '@/types/domain'
 
 const route = useRoute()
 const router = useRouter()
+
+interface StatusMeta {
+  label: string
+  tag: TagType
+}
 
 const mode = computed<'development' | 'maintenance'>(() =>
   route.path.endsWith('/maintenance') ? 'maintenance' : 'development',
@@ -23,13 +23,10 @@ const keyword = ref('')
 const ownerFilter = ref('all')
 const delayOnly = ref(false)
 
-const devProjects = computed(() =>
-  projects
-    .filter((item) => item.status === 'development' || item.status === 'testing')
-    .sort((a, b) => (a.expectedDate ?? '9999').localeCompare(b.expectedDate ?? '9999')),
-)
-
-const maintenanceProjects = computed(() => projects.filter((item) => item.status === 'maintenance'))
+const devProjects = ref<Project[]>([])
+const maintenanceProjects = ref<CoordinationProject[]>([])
+const userOptions = ref<UserOption[]>([])
+const loading = ref(false)
 
 const devFiltered = computed(() => {
   const text = keyword.value.trim().toLowerCase()
@@ -40,7 +37,7 @@ const devFiltered = computed(() => {
     if (ownerFilter.value !== 'all' && item.owner !== ownerFilter.value) {
       return false
     }
-    if (delayOnly.value && !isDelayed(item)) {
+    if (delayOnly.value && !item.delayed) {
       return false
     }
     return true
@@ -62,7 +59,7 @@ const maintenanceFiltered = computed(() => {
 
 const devStats = computed(() => {
   const list = devProjects.value
-  const delayed = list.filter(isDelayed).length
+  const delayed = list.filter((item) => item.delayed).length
   const avg = list.length ? Math.round(list.reduce((sum, item) => sum + item.progress, 0) / list.length) : 0
   const dueSoon = list.filter((item) => {
     const days = item.expectedDate ? daysUntil(item.expectedDate) : null
@@ -74,10 +71,58 @@ const devStats = computed(() => {
 const maintenanceStats = computed(() => {
   const list = maintenanceProjects.value
   const expiring = list.filter((item) => {
-    const days = item.maintenanceEnd ? daysUntil(item.maintenanceEnd) : null
+    const days = remainDaysOf(item)
     return days !== null && days >= 0 && days <= 60
   }).length
   return { total: list.length, expiring }
+})
+
+function remainDaysOf(item: CoordinationProject): number | null {
+  if (typeof item.remainDays === 'number') {
+    return item.remainDays
+  }
+  return item.maintenanceEnd ? daysUntil(item.maintenanceEnd) : null
+}
+
+async function loadList() {
+  loading.value = true
+  try {
+    if (mode.value === 'maintenance') {
+      const { data } = await coordinationApi.maintenance()
+      maintenanceProjects.value = data ?? []
+    } else {
+      const { data } = await coordinationApi.development()
+      devProjects.value = data ?? []
+    }
+  } catch {
+    if (mode.value === 'maintenance') {
+      maintenanceProjects.value = []
+    } else {
+      devProjects.value = []
+    }
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadUsers() {
+  try {
+    const { data } = await userApi.options()
+    userOptions.value = data ?? []
+  } catch {
+    userOptions.value = []
+  }
+}
+
+onMounted(() => {
+  void Promise.all([loadUsers(), loadList()])
+})
+
+watch(mode, () => {
+  keyword.value = ''
+  ownerFilter.value = 'all'
+  delayOnly.value = false
+  void loadList()
 })
 
 function developersOf(project: Project) {
@@ -85,13 +130,10 @@ function developersOf(project: Project) {
   return others.length ? others.join('、') : project.owner
 }
 
-function maintenanceHint(end?: string) {
-  if (!end) {
-    return { text: '长期维护', danger: false }
-  }
-  const days = daysUntil(end)
+function maintenanceHint(item: CoordinationProject) {
+  const days = remainDaysOf(item)
   if (days === null) {
-    return { text: '未设置', danger: false }
+    return { text: '长期维护', danger: false }
   }
   if (days < 0) {
     return { text: `已到期 ${Math.abs(days)} 天`, danger: true }
@@ -110,8 +152,9 @@ function openZentao(url: string) {
   window.open(url, '_blank', 'noopener')
 }
 
-function statusMeta(status: Project['status']) {
-  return PROJECT_STATUS_META[status]
+function statusMeta(status: Project['status']): StatusMeta {
+  const meta: StatusMeta | undefined = PROJECT_STATUS_META[status]
+  return meta || { label: status, tag: 'info' }
 }
 </script>
 
@@ -119,7 +162,7 @@ function statusMeta(status: Project['status']) {
   <div class="page">
     <section class="panel page-hero">
       <div class="hero-main">
-        <p class="hero-kicker mono">PROJECT COORDINATION · 示例数据</p>
+        <p class="hero-kicker mono">PROJECT COORDINATION</p>
         <h1 class="hero-title">{{ pageTitle }}</h1>
         <p class="hero-desc">
           {{
@@ -161,7 +204,7 @@ function statusMeta(status: Project['status']) {
           <el-input v-model="keyword" class="toolbar-search" placeholder="搜索编号 / 名称 / 客户" clearable />
           <el-select v-model="ownerFilter" placeholder="负责人">
             <el-option label="全部负责人" value="all" />
-            <el-option v-for="owner in PROJECT_OWNERS" :key="owner" :label="owner" :value="owner" />
+            <el-option v-for="owner in userOptions" :key="owner.id" :label="owner.realName" :value="owner.realName" />
           </el-select>
           <el-checkbox v-model="delayOnly">仅看延期</el-checkbox>
         </div>
@@ -170,7 +213,7 @@ function statusMeta(status: Project['status']) {
         </div>
       </div>
 
-      <el-table :data="devFiltered" empty-text="暂无开发中项目">
+      <el-table v-loading="loading" :data="devFiltered" empty-text="暂无开发中项目">
         <el-table-column prop="code" label="项目编号" width="118">
           <template #default="{ row }">
             <span class="num text-accent">{{ row.code }}</span>
@@ -193,7 +236,7 @@ function statusMeta(status: Project['status']) {
           <template #default="{ row }">
             <div class="date-cell">
               <span class="num">{{ row.expectedDate ?? '未设置' }}</span>
-              <span v-if="isDelayed(row)" class="delay-flag">延期</span>
+              <span v-if="row.delayed" class="delay-flag">延期</span>
             </div>
           </template>
         </el-table-column>
@@ -203,7 +246,7 @@ function statusMeta(status: Project['status']) {
               <div class="progress-track">
                 <div
                   class="progress-fill"
-                  :class="{ 'is-danger': isDelayed(row), 'is-warn': row.status === 'testing' && !isDelayed(row) }"
+                  :class="{ 'is-danger': row.delayed, 'is-warn': row.status === 'testing' && !row.delayed }"
                   :style="{ width: `${row.progress}%` }"
                 ></div>
               </div>
@@ -232,7 +275,7 @@ function statusMeta(status: Project['status']) {
           <el-input v-model="keyword" class="toolbar-search" placeholder="搜索编号 / 名称 / 客户" clearable />
           <el-select v-model="ownerFilter" placeholder="维护负责人">
             <el-option label="全部负责人" value="all" />
-            <el-option v-for="owner in PROJECT_OWNERS" :key="owner" :label="owner" :value="owner" />
+            <el-option v-for="owner in userOptions" :key="owner.id" :label="owner.realName" :value="owner.realName" />
           </el-select>
         </div>
         <div class="toolbar-right">
@@ -240,8 +283,13 @@ function statusMeta(status: Project['status']) {
         </div>
       </div>
 
-      <div v-if="maintenanceFiltered.length" class="maint-grid">
-        <article v-for="item in maintenanceFiltered" :key="item.id" class="maint-card">
+      <div v-if="maintenanceFiltered.length" v-loading="loading" class="maint-grid">
+        <article
+          v-for="item in maintenanceFiltered"
+          :key="item.id"
+          class="maint-card"
+          @click="router.push(`/projects/${item.id}`)"
+        >
           <header class="maint-head">
             <div class="maint-title-wrap">
               <h3 class="maint-title">{{ item.name }}</h3>
@@ -265,23 +313,20 @@ function statusMeta(status: Project['status']) {
             <div class="maint-row">
               <span class="maint-label">维护截止</span>
               <span class="num">{{ item.maintenanceEnd ?? '长期维护' }}</span>
-              <span
-                class="maint-days"
-                :class="{ danger: maintenanceHint(item.maintenanceEnd).danger }"
-              >
-                {{ maintenanceHint(item.maintenanceEnd).text }}
+              <span class="maint-days" :class="{ danger: maintenanceHint(item).danger }">
+                {{ maintenanceHint(item).text }}
               </span>
             </div>
-            <p class="maint-note">{{ item.maintenanceNote ?? item.remark }}</p>
+            <p class="maint-note">{{ item.maintenanceNote || item.remark || '暂无维护说明' }}</p>
           </div>
 
-          <footer class="maint-foot">
+          <footer class="maint-foot" @click.stop>
             <el-button link type="primary" @click="openZentao(item.zentaoUrl)">打开禅道</el-button>
             <el-button link @click="router.push(`/projects/${item.id}`)">查看详情</el-button>
           </footer>
         </article>
       </div>
-      <el-empty v-else description="暂无维护中项目" />
+      <el-empty v-else v-loading="loading" description="暂无维护中项目" />
     </section>
   </div>
 </template>
@@ -359,6 +404,7 @@ function statusMeta(status: Project['status']) {
   display: flex;
   flex-direction: column;
   padding: 16px 18px 12px;
+  cursor: pointer;
   background: var(--app-surface-1);
   border: 1px solid var(--app-border-soft);
   border-radius: 4px;

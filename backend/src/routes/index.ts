@@ -3,6 +3,7 @@ import { prisma } from '../config/prisma'
 import { requireAuth } from '../middleware/auth'
 import { authRouter } from '../modules/auth/router'
 import { coordinationRouter } from '../modules/coordination/router'
+import { dashboardRouter } from '../modules/dashboard/router'
 import { followupsRouter } from '../modules/followups/router'
 import { logsRouter } from '../modules/logs/router'
 import { mcpTokensRouter } from '../modules/mcp-tokens/router'
@@ -11,6 +12,7 @@ import { permissionsRouter } from '../modules/permissions/router'
 import { projectsRouter } from '../modules/projects/router'
 import { resourcesRouter } from '../modules/resources/router'
 import { rolesRouter } from '../modules/roles/router'
+import { systemConfigRouter } from '../modules/system-config/router'
 import { usersRouter } from '../modules/users/router'
 
 export const apiRouter = Router()
@@ -45,4 +47,6 @@ apiRouter.use('/resources', resourcesRouter)
 apiRouter.use('/notifications', notificationsRouter)
 apiRouter.use('/notification-rules', notificationRulesRouter)
 apiRouter.use('/mcp-tokens', mcpTokensRouter)
+apiRouter.use('/system-config', systemConfigRouter)
+apiRouter.use('/dashboard', dashboardRouter)
 apiRouter.use('/', logsRouter)

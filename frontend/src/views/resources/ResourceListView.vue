@@ -1,59 +1,108 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+import { resourceApi, type ResourcePayload } from '@/api/resources'
+import { projectApi } from '@/api/projects'
+import { userApi } from '@/api/users'
 import {
-  PROJECT_OWNERS,
   RENEWAL_STATUS_META,
   RESOURCE_TYPE_META,
   daysUntil,
   formatMoney,
-  projects,
-  resources,
   shiftDate,
   todayText,
+  type Project,
   type RenewalStatus,
   type ResourceItem,
-  type ResourceType,
-} from '@/mock/data'
+  type ResourceTypeOption,
+  type UserOption,
+} from '@/types/domain'
 
 const heroTitle = '项目资源'
 
 const keyword = ref('')
-const typeFilter = ref<'all' | ResourceType>('all')
+const typeFilter = ref<'all' | string>('all')
 const renewalFilter = ref<'all' | RenewalStatus>('all')
 const expiryFilter = ref<'all' | 'soon' | 'expired'>('all')
 const page = ref(1)
 const pageSize = 8
 
-const typeOptions = Object.entries(RESOURCE_TYPE_META).map(([value, meta]) => ({
-  value: value as ResourceType,
-  label: meta.label,
-}))
+const resources = ref<ResourceItem[]>([])
+const loading = ref(false)
+const resourceTypes = ref<ResourceTypeOption[]>([])
+const projectOptions = ref<Project[]>([])
+const userOptions = ref<UserOption[]>([])
+
+const typeOptions = computed(() =>
+  resourceTypes.value.map((item) => ({ value: item.code, label: item.name })),
+)
 const renewalOptions = Object.entries(RENEWAL_STATUS_META).map(([value, meta]) => ({
   value: value as RenewalStatus,
   label: meta.label,
 }))
-const projectNames = computed(() => projects.map((item) => item.name))
+
+async function loadResources() {
+  loading.value = true
+  try {
+    const { data } = await resourceApi.list({ page: 1, pageSize: 200 })
+    resources.value = data.list ?? []
+  } catch {
+    // 请求层已统一提示
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadTypes() {
+  try {
+    const { data } = await resourceApi.types()
+    resourceTypes.value = data ?? []
+  } catch {
+    // 请求层已统一提示
+  }
+}
+
+async function loadProjects() {
+  try {
+    const { data } = await projectApi.list({ pageSize: 200 })
+    projectOptions.value = data.list ?? []
+  } catch {
+    // 请求层已统一提示
+  }
+}
+
+async function loadUsers() {
+  try {
+    const { data } = await userApi.options()
+    userOptions.value = data ?? []
+  } catch {
+    // 请求层已统一提示
+  }
+}
+
+function remainDaysOf(row: ResourceItem) {
+  return row.remainDays ?? daysUntil(row.expireDate)
+}
 
 const summary = computed(() => {
-  const soon = resources.filter((item) => {
-    const days = daysUntil(item.expireDate)
+  const soon = resources.value.filter((item) => {
+    const days = remainDaysOf(item)
     return days !== null && days >= 0 && days <= 30
   }).length
-  const expired = resources.filter((item) => {
-    const days = daysUntil(item.expireDate)
+  const expired = resources.value.filter((item) => {
+    const days = remainDaysOf(item)
     return days !== null && days < 0
   }).length
-  const pending = resources.filter((item) => item.renewalStatus === 'pending').length
-  return { total: resources.length, soon, expired, pending }
+  const pending = resources.value.filter((item) => item.renewalStatus === 'pending').length
+  return { total: resources.value.length, soon, expired, pending }
 })
 
 const filtered = computed(() => {
   const text = keyword.value.trim().toLowerCase()
-  return resources.filter((item) => {
+  return resources.value.filter((item) => {
     if (text) {
       const hit = [item.name, item.projectName, item.vendor, item.owner].some((field) =>
-        field.toLowerCase().includes(text),
+        (field ?? '').toLowerCase().includes(text),
       )
       if (!hit) {
         return false
@@ -65,7 +114,7 @@ const filtered = computed(() => {
     if (renewalFilter.value !== 'all' && item.renewalStatus !== renewalFilter.value) {
       return false
     }
-    const days = daysUntil(item.expireDate)
+    const days = remainDaysOf(item)
     if (expiryFilter.value === 'soon' && !(days !== null && days >= 0 && days <= 30)) {
       return false
     }
@@ -85,8 +134,8 @@ watch([keyword, typeFilter, renewalFilter, expiryFilter], () => {
   page.value = 1
 })
 
-function expiryHint(date: string) {
-  const days = daysUntil(date)
+function expiryHint(row: ResourceItem) {
+  const days = remainDaysOf(row)
   if (days === null) {
     return { text: '未设置', danger: false, warn: false }
   }
@@ -99,8 +148,8 @@ function expiryHint(date: string) {
   return { text: `${days} 天后到期`, danger: false, warn: days <= 30 }
 }
 
-function resourceTypeMeta(type: ResourceType) {
-  return RESOURCE_TYPE_META[type]
+function resourceTypeMeta(type: string) {
+  return RESOURCE_TYPE_META[type] ?? { label: type, tag: 'info' as const }
 }
 
 function renewalMeta(status: RenewalStatus) {
@@ -111,30 +160,30 @@ function renewalMeta(status: RenewalStatus) {
 
 interface ResourceForm {
   name: string
-  type: ResourceType
-  projectName: string
+  type: string
+  projectId: string
   vendor: string
   purchaseDate: string
   expireDate: string
   price: number
-  owner: string
+  ownerId: string
   renewalStatus: RenewalStatus
   remark: string
 }
 
 const dialogVisible = ref(false)
-const editingId = ref<number | null>(null)
+const editingId = ref<string | null>(null)
 const formRef = ref<FormInstance>()
 
 const form = reactive<ResourceForm>({
   name: '',
-  type: 'server',
-  projectName: projectNames.value[0] ?? '',
+  type: '',
+  projectId: '',
   vendor: '',
   purchaseDate: todayText(),
   expireDate: shiftDate(365),
   price: 0,
-  owner: PROJECT_OWNERS[0],
+  ownerId: '',
   renewalStatus: 'pending',
   remark: '',
 })
@@ -142,9 +191,9 @@ const form = reactive<ResourceForm>({
 const rules: FormRules<ResourceForm> = {
   name: [{ required: true, message: '请输入资源名称', trigger: 'blur' }],
   type: [{ required: true, message: '请选择资源类型', trigger: 'change' }],
-  projectName: [{ required: true, message: '请选择所属项目', trigger: 'change' }],
+  projectId: [{ required: true, message: '请选择所属项目', trigger: 'change' }],
   expireDate: [{ required: true, message: '请选择到期日期', trigger: 'change' }],
-  owner: [{ required: true, message: '请选择资源负责人', trigger: 'change' }],
+  ownerId: [{ required: true, message: '请选择资源负责人', trigger: 'change' }],
 }
 
 const dialogTitle = computed(() => (editingId.value ? '编辑资源' : '新增资源'))
@@ -153,13 +202,13 @@ function openCreate() {
   editingId.value = null
   Object.assign(form, {
     name: '',
-    type: 'server' as ResourceType,
-    projectName: projectNames.value[0] ?? '',
+    type: resourceTypes.value[0]?.code ?? '',
+    projectId: projectOptions.value[0]?.id ?? '',
     vendor: '',
     purchaseDate: todayText(),
     expireDate: shiftDate(365),
     price: 0,
-    owner: PROJECT_OWNERS[0],
+    ownerId: userOptions.value[0]?.id ?? '',
     renewalStatus: 'pending' as RenewalStatus,
     remark: '',
   })
@@ -172,17 +221,34 @@ function openEdit(row: ResourceItem) {
   Object.assign(form, {
     name: row.name,
     type: row.type,
-    projectName: row.projectName,
+    projectId: row.projectId ?? '',
     vendor: row.vendor,
-    purchaseDate: row.purchaseDate,
+    purchaseDate: row.purchaseDate || todayText(),
     expireDate: row.expireDate,
     price: row.price,
-    owner: row.owner,
+    ownerId: row.ownerId ?? '',
     renewalStatus: row.renewalStatus,
     remark: row.remark,
   })
   dialogVisible.value = true
   formRef.value?.clearValidate()
+}
+
+function buildPayload(): ResourcePayload {
+  return {
+    name: form.name,
+    type: form.type,
+    typeId: resourceTypes.value.find((item) => item.code === form.type)?.id,
+    projectId: form.projectId || null,
+    vendor: form.vendor,
+    purchaseDate: form.purchaseDate || null,
+    expireDate: form.expireDate,
+    price: form.price,
+    owner: userOptions.value.find((item) => item.id === form.ownerId)?.realName,
+    ownerId: form.ownerId || undefined,
+    renewalStatus: form.renewalStatus,
+    remark: form.remark,
+  }
 }
 
 async function submitForm() {
@@ -191,40 +257,40 @@ async function submitForm() {
     return
   }
 
-  if (editingId.value) {
-    const target = resources.find((item) => item.id === editingId.value)
-    if (target) {
-      Object.assign(target, form)
+  try {
+    if (editingId.value) {
+      await resourceApi.update(editingId.value, buildPayload())
+      ElMessage.success('资源已更新')
+    } else {
+      await resourceApi.create(buildPayload())
+      ElMessage.success('资源已创建')
+      page.value = 1
     }
-    ElMessage.success('资源已更新（示例数据）')
-  } else {
-    const id = resources.reduce((max, item) => Math.max(max, item.id), 0) + 1
-    resources.unshift({ id, ...form })
-    page.value = 1
-    ElMessage.success('资源已创建（示例数据）')
+    dialogVisible.value = false
+    await loadResources()
+  } catch {
+    // 请求层已统一提示
   }
-  dialogVisible.value = false
 }
 
 async function renewResource(row: ResourceItem) {
   try {
-    await ElMessageBox.confirm(
-      `确认将「${row.name}」标记为已续费？到期日期将顺延一年（示例数据）。`,
-      '资源续费',
-      { type: 'info', confirmButtonText: '确认续费', cancelButtonText: '取消' },
-    )
+    await ElMessageBox.confirm(`确认将「${row.name}」标记为已续费？到期日期将顺延一年。`, '资源续费', {
+      type: 'info',
+      confirmButtonText: '确认续费',
+      cancelButtonText: '取消',
+    })
   } catch {
     return
   }
 
-  const from = daysUntil(row.expireDate)
-  const base = from !== null && from < 0 ? new Date() : new Date(`${row.expireDate}T00:00:00`)
-  base.setFullYear(base.getFullYear() + 1)
-  row.expireDate = `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, '0')}-${String(
-    base.getDate(),
-  ).padStart(2, '0')}`
-  row.renewalStatus = 'renewed'
-  ElMessage.success('资源已续费，到期日期已更新（示例数据）')
+  try {
+    const { data } = await resourceApi.renew(row.id)
+    ElMessage.success(`资源已续费，新到期日期 ${data.expireDate}`)
+    await loadResources()
+  } catch {
+    // 请求层已统一提示
+  }
 }
 
 async function removeResource(row: ResourceItem) {
@@ -237,11 +303,17 @@ async function removeResource(row: ResourceItem) {
   } catch {
     return
   }
-  const index = resources.findIndex((item) => item.id === row.id)
-  if (index >= 0) {
-    resources.splice(index, 1)
+
+  try {
+    await resourceApi.remove(row.id)
+    ElMessage.success('资源已删除')
+    if (paged.value.length === 1 && page.value > 1) {
+      page.value -= 1
+    }
+    await loadResources()
+  } catch {
+    // 请求层已统一提示
   }
-  ElMessage.success('资源已删除（示例数据）')
 }
 
 function resetFilters() {
@@ -250,13 +322,17 @@ function resetFilters() {
   renewalFilter.value = 'all'
   expiryFilter.value = 'all'
 }
+
+onMounted(() => {
+  void Promise.all([loadResources(), loadTypes(), loadProjects(), loadUsers()])
+})
 </script>
 
 <template>
   <div class="page">
     <section class="panel page-hero">
       <div class="hero-main">
-        <p class="hero-kicker mono">RESOURCE LEDGER · 示例数据</p>
+        <p class="hero-kicker mono">RESOURCE LEDGER</p>
         <h1 class="hero-title">{{ heroTitle }}</h1>
         <p class="hero-desc">
           管理服务器、域名、数据库、OSS、安防服务与 SSL 证书等资源，跟踪到期时间与续费状态。备注禁止存放明文密码或 Secret。
@@ -300,7 +376,7 @@ function resetFilters() {
         </div>
       </div>
 
-      <el-table :data="paged" empty-text="暂无资源数据">
+      <el-table v-loading="loading" :data="paged" empty-text="暂无资源数据">
         <el-table-column label="资源名称" min-width="180">
           <template #default="{ row }">
             <div class="text-strong">{{ row.name }}</div>
@@ -324,9 +400,9 @@ function resetFilters() {
               <span class="num">{{ row.expireDate }}</span>
               <span
                 class="expiry-chip"
-                :class="{ danger: expiryHint(row.expireDate).danger, warn: expiryHint(row.expireDate).warn }"
+                :class="{ danger: expiryHint(row).danger, warn: expiryHint(row).warn }"
               >
-                {{ expiryHint(row.expireDate).text }}
+                {{ expiryHint(row).text }}
               </span>
             </div>
           </template>
@@ -375,9 +451,9 @@ function resetFilters() {
               <el-option v-for="item in typeOptions" :key="item.value" :label="item.label" :value="item.value" />
             </el-select>
           </el-form-item>
-          <el-form-item label="所属项目" prop="projectName">
-            <el-select v-model="form.projectName" filterable style="width: 100%">
-              <el-option v-for="name in projectNames" :key="name" :label="name" :value="name" />
+          <el-form-item label="所属项目" prop="projectId">
+            <el-select v-model="form.projectId" filterable style="width: 100%">
+              <el-option v-for="item in projectOptions" :key="item.id" :label="item.name" :value="item.id" />
             </el-select>
           </el-form-item>
           <el-form-item label="服务商">
@@ -408,9 +484,9 @@ function resetFilters() {
               style="width: 100%"
             />
           </el-form-item>
-          <el-form-item label="资源负责人" prop="owner">
-            <el-select v-model="form.owner" style="width: 100%">
-              <el-option v-for="owner in PROJECT_OWNERS" :key="owner" :label="owner" :value="owner" />
+          <el-form-item label="资源负责人" prop="ownerId">
+            <el-select v-model="form.ownerId" style="width: 100%">
+              <el-option v-for="item in userOptions" :key="item.id" :label="item.realName" :value="item.id" />
             </el-select>
           </el-form-item>
           <el-form-item label="续费状态">

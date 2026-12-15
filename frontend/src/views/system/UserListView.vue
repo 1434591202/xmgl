@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
-import { roles, users, type UserItem, type UserStatus } from '@/mock/data'
+import { userApi, type UserPayload } from '@/api/users'
+import { roleApi } from '@/api/roles'
+import type { DepartmentItem, RoleItem, UserItem, UserStatus } from '@/types/domain'
 
 const heroTitle = '用户管理'
 
@@ -9,20 +11,23 @@ const keyword = ref('')
 const statusFilter = ref<'all' | UserStatus>('all')
 const roleFilter = ref('all')
 
-const roleNames = computed(() => roles.map((item) => item.name))
+const users = ref<UserItem[]>([])
+const roles = ref<RoleItem[]>([])
+const departments = ref<DepartmentItem[]>([])
+const loading = ref(false)
 
 const summary = computed(() => ({
-  total: users.length,
-  active: users.filter((item) => item.status === 'active').length,
-  disabled: users.filter((item) => item.status === 'disabled').length,
+  total: users.value.length,
+  active: users.value.filter((item) => item.status === 'active').length,
+  disabled: users.value.filter((item) => item.status === 'disabled').length,
 }))
 
 const filtered = computed(() => {
   const text = keyword.value.trim().toLowerCase()
-  return users.filter((item) => {
+  return users.value.filter((item) => {
     if (text) {
       const hit = [item.username, item.realName, item.department, item.phone].some((field) =>
-        field.toLowerCase().includes(text),
+        (field ?? '').toLowerCase().includes(text),
       )
       if (!hit) {
         return false
@@ -31,34 +36,64 @@ const filtered = computed(() => {
     if (statusFilter.value !== 'all' && item.status !== statusFilter.value) {
       return false
     }
-    if (roleFilter.value !== 'all' && item.roleName !== roleFilter.value) {
+    if (roleFilter.value !== 'all' && !item.roleIds.includes(roleFilter.value)) {
       return false
     }
     return true
   })
 })
 
+async function loadUsers() {
+  loading.value = true
+  try {
+    const { data } = await userApi.list({ page: 1, pageSize: 200 })
+    users.value = data.list ?? []
+  } catch {
+    // 请求层已统一提示
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadRoles() {
+  try {
+    const { data } = await roleApi.list()
+    roles.value = data ?? []
+  } catch {
+    // 请求层已统一提示
+  }
+}
+
+async function loadDepartments() {
+  try {
+    const { data } = await userApi.departments()
+    departments.value = data ?? []
+  } catch {
+    // 请求层已统一提示
+  }
+}
+
 /* ---------------- 新增 / 编辑 ---------------- */
 
 interface UserForm {
   username: string
   realName: string
-  roleName: string
-  department: string
+  roleIds: string[]
+  departmentId: string
   phone: string
   email: string
   password: string
 }
 
 const dialogVisible = ref(false)
-const editingId = ref<number | null>(null)
+const editingId = ref<string | null>(null)
 const formRef = ref<FormInstance>()
 
 const form = reactive<UserForm>({
   username: '',
   realName: '',
-  roleName: roleNames.value[0] ?? '',
-  department: '',
+  roleIds: [],
+  departmentId: '',
   phone: '',
   email: '',
   password: '',
@@ -67,10 +102,10 @@ const form = reactive<UserForm>({
 const rules = computed<FormRules<UserForm>>(() => ({
   username: [{ required: true, message: '请输入账号', trigger: 'blur' }],
   realName: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
-  roleName: [{ required: true, message: '请选择角色', trigger: 'change' }],
+  roleIds: [{ required: true, type: 'array', min: 1, message: '请选择角色', trigger: 'change' }],
   password: editingId.value
     ? []
-    : [{ required: true, message: '请设置初始密码', trigger: 'blur' }],
+    : [{ required: true, min: 6, message: '初始密码至少 6 位', trigger: 'blur' }],
 }))
 
 const dialogTitle = computed(() => (editingId.value ? '编辑用户' : '新增用户'))
@@ -80,8 +115,8 @@ function openCreate() {
   Object.assign(form, {
     username: '',
     realName: '',
-    roleName: roleNames.value[0] ?? '',
-    department: '',
+    roleIds: [],
+    departmentId: '',
     phone: '',
     email: '',
     password: '',
@@ -95,8 +130,8 @@ function openEdit(row: UserItem) {
   Object.assign(form, {
     username: row.username,
     realName: row.realName,
-    roleName: row.roleName,
-    department: row.department,
+    roleIds: [...row.roleIds],
+    departmentId: row.departmentId ?? '',
     phone: row.phone,
     email: row.email,
     password: '',
@@ -111,46 +146,38 @@ async function submitForm() {
     return
   }
 
-  if (editingId.value) {
-    const target = users.find((item) => item.id === editingId.value)
-    if (target) {
-      Object.assign(target, {
+  try {
+    if (editingId.value) {
+      const payload: UserPayload = {
         realName: form.realName,
-        roleName: form.roleName,
-        department: form.department,
+        roleIds: form.roleIds,
+        departmentId: form.departmentId,
         phone: form.phone,
         email: form.email,
-      })
+      }
+      await userApi.update(editingId.value, payload)
+      ElMessage.success('用户信息已更新')
+    } else {
+      const payload: UserPayload = {
+        username: form.username,
+        password: form.password,
+        realName: form.realName,
+        roleIds: form.roleIds,
+        departmentId: form.departmentId,
+        phone: form.phone,
+        email: form.email,
+      }
+      await userApi.create(payload)
+      ElMessage.success('用户已创建')
     }
-    ElMessage.success('用户信息已更新（示例数据）')
-  } else {
-    if (users.some((item) => item.username === form.username)) {
-      ElMessage.warning('该账号已存在')
-      return
-    }
-    const id = users.reduce((max, item) => Math.max(max, item.id), 0) + 1
-    users.unshift({
-      id,
-      username: form.username,
-      realName: form.realName,
-      roleName: form.roleName,
-      department: form.department || '未分配',
-      phone: form.phone,
-      email: form.email,
-      status: 'active',
-      lastLogin: '尚未登录',
-    })
-    ElMessage.success('用户已创建（示例数据）')
+    dialogVisible.value = false
+    await loadUsers()
+  } catch {
+    // 请求层已统一提示
   }
-  dialogVisible.value = false
 }
 
 async function toggleStatus(row: UserItem) {
-  if (row.username === 'admin') {
-    ElMessage.warning('内置管理员账号不可禁用')
-    return
-  }
-
   const disabling = row.status === 'active'
   try {
     await ElMessageBox.confirm(
@@ -164,8 +191,13 @@ async function toggleStatus(row: UserItem) {
     return
   }
 
-  row.status = disabling ? 'disabled' : 'active'
-  ElMessage.success(disabling ? '账号已禁用，MCP Token 已同步失效（示例）' : '账号已恢复（示例）')
+  try {
+    await userApi.setStatus(row.id, disabling ? 'disabled' : 'active')
+    ElMessage.success(disabling ? '账号已禁用，MCP Token 已同步失效' : '账号已恢复')
+    await loadUsers()
+  } catch {
+    // 请求层已统一提示
+  }
 }
 
 async function resetPassword(row: UserItem) {
@@ -178,19 +210,28 @@ async function resetPassword(row: UserItem) {
   } catch {
     return
   }
-  const temp = `Pos@${Math.floor(100000 + Math.random() * 900000)}`
-  ElMessageBox.alert(`临时密码：${temp}。请提示用户首次登录后立即修改。`, '密码已重置', {
-    confirmButtonText: '知道了',
-  })
-  ElMessage.success('密码已重置（示例数据）')
+
+  try {
+    const { data } = await userApi.resetPassword(row.id)
+    ElMessageBox.alert(`临时密码：${data.password}。请提示用户首次登录后立即修改。`, '密码已重置', {
+      confirmButtonText: '知道了',
+    })
+    ElMessage.success('密码已重置')
+  } catch {
+    // 请求层已统一提示
+  }
 }
+
+onMounted(() => {
+  void Promise.all([loadUsers(), loadRoles(), loadDepartments()])
+})
 </script>
 
 <template>
   <div class="page">
     <section class="panel page-hero">
       <div class="hero-main">
-        <p class="hero-kicker mono">USER MANAGEMENT · 示例数据</p>
+        <p class="hero-kicker mono">USER MANAGEMENT</p>
         <h1 class="hero-title">{{ heroTitle }}</h1>
         <p class="hero-desc">维护内部账号、角色与联系方式。禁用账号后禁止登录，并使其 MCP Token 立即失效。</p>
         <div class="hero-meta">
@@ -212,7 +253,7 @@ async function resetPassword(row: UserItem) {
           <el-input v-model="keyword" class="toolbar-search" placeholder="搜索账号 / 姓名 / 部门" clearable />
           <el-select v-model="roleFilter" placeholder="角色">
             <el-option label="全部角色" value="all" />
-            <el-option v-for="name in roleNames" :key="name" :label="name" :value="name" />
+            <el-option v-for="role in roles" :key="role.id" :label="role.name" :value="role.id" />
           </el-select>
           <el-select v-model="statusFilter" placeholder="账号状态">
             <el-option label="全部状态" value="all" />
@@ -225,7 +266,7 @@ async function resetPassword(row: UserItem) {
         </div>
       </div>
 
-      <el-table :data="filtered" empty-text="暂无用户数据">
+      <el-table v-loading="loading" :data="filtered" empty-text="暂无用户数据">
         <el-table-column label="用户" min-width="180">
           <template #default="{ row }">
             <div class="user-cell">
@@ -264,7 +305,12 @@ async function resetPassword(row: UserItem) {
           <template #default="{ row }">
             <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
             <el-button link type="primary" @click="resetPassword(row)">重置密码</el-button>
-            <el-button link :type="row.status === 'active' ? 'danger' : 'success'" @click="toggleStatus(row)">
+            <el-button
+              link
+              :type="row.status === 'active' ? 'danger' : 'success'"
+              :disabled="row.username === 'admin' && row.status === 'active'"
+              @click="toggleStatus(row)"
+            >
               {{ row.status === 'active' ? '禁用' : '启用' }}
             </el-button>
           </template>
@@ -281,13 +327,15 @@ async function resetPassword(row: UserItem) {
           <el-form-item label="姓名" prop="realName">
             <el-input v-model="form.realName" placeholder="真实姓名" />
           </el-form-item>
-          <el-form-item label="角色" prop="roleName">
-            <el-select v-model="form.roleName" style="width: 100%">
-              <el-option v-for="name in roleNames" :key="name" :label="name" :value="name" />
+          <el-form-item label="角色" prop="roleIds">
+            <el-select v-model="form.roleIds" multiple style="width: 100%">
+              <el-option v-for="role in roles" :key="role.id" :label="role.name" :value="role.id" />
             </el-select>
           </el-form-item>
           <el-form-item label="部门">
-            <el-input v-model="form.department" placeholder="例如：交付一部" />
+            <el-select v-model="form.departmentId" clearable style="width: 100%" placeholder="选择部门">
+              <el-option v-for="item in departments" :key="item.id" :label="item.name" :value="item.id" />
+            </el-select>
           </el-form-item>
           <el-form-item label="手机号">
             <el-input v-model="form.phone" placeholder="手机号" />
