@@ -13,6 +13,8 @@ export interface AuthUser {
   roles: string[]
   permissions: string[]
   scope: DataScope
+  /** MCP Token 限定的项目范围；未设置表示不限制 */
+  projectIds?: string[]
 }
 
 interface JwtPayload {
@@ -22,7 +24,7 @@ interface JwtPayload {
 }
 
 /** 多角色合并数据范围，取最宽的一项 */
-function resolveScope(scopes: string[]): DataScope {
+export function resolveScope(scopes: string[]): DataScope {
   if (scopes.includes('all')) {
     return 'all'
   }
@@ -34,6 +36,11 @@ function resolveScope(scopes: string[]): DataScope {
 
 // 校验登录令牌，并从数据库加载用户、角色权限与数据范围
 export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
+  // 已由 MCP Token 中间件完成认证
+  if (req.auth) {
+    return next()
+  }
+
   const header = req.headers.authorization
   if (!header?.startsWith('Bearer ')) {
     return next(new UnauthorizedError())

@@ -1,0 +1,25 @@
+{
+  "name": "projectos-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MCP server exposing ProjectOS project, followup, resource and notification tools",
+  "type": "module",
+  "bin": {
+    "projectos-mcp": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/index.js",
+    "dev": "tsx src/index.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.17.0",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}

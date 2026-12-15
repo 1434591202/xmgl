@@ -4,6 +4,7 @@ declare global {
   namespace Express {
     interface Request {
       auth?: AuthUser
+      mcp?: { tokenId: string; toolName: string }
     }
   }
 }

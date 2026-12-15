@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { prisma } from '../config/prisma'
 import { requireAuth } from '../middleware/auth'
+import { mcpTokenAuth } from '../middleware/mcp-token'
 import { authRouter } from '../modules/auth/router'
 import { coordinationRouter } from '../modules/coordination/router'
 import { dashboardRouter } from '../modules/dashboard/router'
@@ -34,6 +35,9 @@ apiRouter.get('/health', async (_req, res) => {
 })
 
 apiRouter.use('/auth', authRouter)
+
+// MCP Token（pos_sk_ 开头）与登录 Token 共用同一套业务接口
+apiRouter.use(mcpTokenAuth)
 
 // 除健康检查与登录外，所有业务接口都必须先通过身份认证
 apiRouter.use(requireAuth)
