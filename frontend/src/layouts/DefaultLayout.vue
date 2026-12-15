@@ -42,6 +42,10 @@ const avatarText = computed(() => displayName.value.slice(0, 1).toUpperCase())
 const { time: clock } = useClock()
 
 async function handleUserCommand(command: string) {
+  if (command === 'profile') {
+    router.push('/profile')
+    return
+  }
   if (command !== 'logout') {
     return
   }
@@ -152,7 +156,8 @@ async function handleUserCommand(command: string) {
             </span>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item command="logout">退出登录</el-dropdown-item>
+                <el-dropdown-item command="profile">个人资料</el-dropdown-item>
+                <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>

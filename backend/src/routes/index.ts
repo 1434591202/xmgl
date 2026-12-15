@@ -9,6 +9,7 @@ import { logsRouter } from '../modules/logs/router'
 import { mcpTokensRouter } from '../modules/mcp-tokens/router'
 import { notificationsRouter, notificationRulesRouter } from '../modules/notifications/router'
 import { permissionsRouter } from '../modules/permissions/router'
+import { profileRouter } from '../modules/profile/router'
 import { projectsRouter } from '../modules/projects/router'
 import { resourcesRouter } from '../modules/resources/router'
 import { rolesRouter } from '../modules/roles/router'
@@ -38,6 +39,7 @@ apiRouter.use('/auth', authRouter)
 apiRouter.use(requireAuth)
 
 apiRouter.use('/users', usersRouter)
+apiRouter.use('/profile', profileRouter)
 apiRouter.use('/roles', rolesRouter)
 apiRouter.use('/permissions', permissionsRouter)
 apiRouter.use('/projects', projectsRouter)

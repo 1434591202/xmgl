@@ -14,7 +14,7 @@ mcpTokensRouter.post('/', requirePermission('system:token'), async (req, res) =>
   const parsed = z
     .object({
       name: z.string().trim().min(1, '请输入 Token 名称').max(100),
-      expiresInDays: z.coerce.number().int().positive().optional(),
+      expiresInDays: z.coerce.number().int().min(0).optional(),
       scopes: z.array(z.string()).optional(),
       scopeType: z.string().optional(),
       projectIds: z.array(z.string()).optional(),

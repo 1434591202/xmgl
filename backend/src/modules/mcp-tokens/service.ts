@@ -65,7 +65,9 @@ export async function createToken(
   const plain = `pos_sk_${crypto.randomBytes(32).toString('hex')}`
   const tokenHash = crypto.createHash('sha256').update(plain).digest('hex')
   const tokenPrefix = `${plain.slice(0, 13)}…${plain.slice(-2)}`
-  const days = input.expiresInDays && input.expiresInDays > 0 ? input.expiresInDays : 30
+  // expiresInDays = 0 表示永久有效；未传时默认 30 天
+  const permanent = input.expiresInDays === 0
+  const days = !permanent && input.expiresInDays && input.expiresInDays > 0 ? input.expiresInDays : 30
   const expiresAt = new Date()
   expiresAt.setDate(expiresAt.getDate() + days)
 
@@ -81,7 +83,7 @@ export async function createToken(
       tokenHash,
       tokenPrefix,
       scopeType,
-      expiresAt,
+      expiresAt: permanent ? null : expiresAt,
       permissions: { create: permissionRows.map((row) => ({ permissionId: row.id })) },
       projectScopes: {
         create: scopeType === 'specified' ? projectIds.map((projectId) => ({ projectId })) : [],
@@ -96,7 +98,7 @@ export async function createToken(
     action: '创建 MCP Token',
     targetType: created.tokenName,
     targetId: created.id,
-    detail: { message: `有效期 ${days} 天，权限 ${scopes.length} 项` },
+    detail: { message: permanent ? '永久有效' : `有效期 ${days} 天` },
   })
 
   return { token: plain, item: tokenToDto(created) }

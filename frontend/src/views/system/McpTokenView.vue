@@ -4,6 +4,7 @@ import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'elem
 import { tokenApi } from '@/api/tokens'
 import { roleApi } from '@/api/roles'
 import { projectApi } from '@/api/projects'
+import { useUserStore } from '@/stores/user'
 import {
   TOKEN_STATUS_META,
   type McpTokenItem,
@@ -12,6 +13,8 @@ import {
 } from '@/types/domain'
 
 const heroTitle = 'MCP Token'
+
+const userStore = useUserStore()
 
 const keyword = ref('')
 const statusFilter = ref<'all' | TokenStatus>('all')
@@ -63,9 +66,11 @@ async function loadTokens() {
 async function loadPermissionOptions() {
   try {
     const { data } = await roleApi.permissionGroups()
-    permissionOptions.value = (data ?? []).flatMap((group) =>
-      group.items.map((item) => ({ value: item.value, label: item.label })),
-    )
+    const owned = new Set(userStore.currentUser?.permissions ?? [])
+    permissionOptions.value = (data ?? [])
+      .flatMap((group) => group.items.map((item) => ({ value: item.value, label: item.label })))
+      // Token 权限不能超过当前账号自身权限，避免提交后被后端拒绝
+      .filter((item) => owned.size === 0 || owned.has(item.value))
   } catch {
     // 请求层已统一提示
   }
@@ -102,6 +107,14 @@ const form = reactive<TokenForm>({
 
 const rules: FormRules<TokenForm> = {
   name: [{ required: true, message: '请输入 Token 名称', trigger: 'blur' }],
+}
+
+const allScopeSelected = computed(
+  () => permissionOptions.value.length > 0 && form.scopes.length === permissionOptions.value.length,
+)
+
+function toggleAllScopes() {
+  form.scopes = allScopeSelected.value ? [] : permissionOptions.value.map((item) => item.value)
 }
 
 function openCreate() {
@@ -236,7 +249,9 @@ onMounted(() => {
           <template #default="{ row }"><span class="num">{{ row.createdAt }}</span></template>
         </el-table-column>
         <el-table-column label="有效期至" width="112">
-          <template #default="{ row }"><span class="num">{{ row.expireAt }}</span></template>
+          <template #default="{ row }">
+            <span class="num" :class="{ 'text-muted': !row.expireAt }">{{ row.expireAt || '永久有效' }}</span>
+          </template>
         </el-table-column>
         <el-table-column label="最后使用" width="150">
           <template #default="{ row }"><span class="num sub-line">{{ row.lastUsedAt }}</span></template>
@@ -276,6 +291,7 @@ onMounted(() => {
               <el-option label="30 天" :value="30" />
               <el-option label="90 天" :value="90" />
               <el-option label="365 天" :value="365" />
+              <el-option label="永久有效" :value="0" />
             </el-select>
           </el-form-item>
           <el-form-item label="项目数据范围" class="span-2">
@@ -291,6 +307,12 @@ onMounted(() => {
             </el-select>
           </el-form-item>
           <el-form-item label="授权权限" class="span-2">
+            <div class="scope-toolbar">
+              <span class="scope-count mono">已选 {{ form.scopes.length }} / {{ permissionOptions.length }}</span>
+              <el-button link type="primary" size="small" @click="toggleAllScopes">
+                {{ allScopeSelected ? '取消全选' : '全选' }}
+              </el-button>
+            </div>
             <el-checkbox-group v-model="form.scopes" class="scope-group">
               <el-checkbox v-for="item in permissionOptions" :key="item.value" :value="item.value">
                 {{ item.label }}
@@ -318,6 +340,19 @@ onMounted(() => {
   display: flex;
   flex: 0 0 auto;
   gap: 10px;
+}
+
+.scope-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-bottom: 4px;
+}
+
+.scope-count {
+  font-size: 12px;
+  color: var(--app-text-muted);
 }
 
 .scope-list {
