@@ -396,7 +396,14 @@ function statusMeta(status: ProjectStatus) {
             />
           </el-form-item>
           <el-form-item label="项目进度">
-            <el-input-number v-model="form.progress" :min="0" :max="100" :step="5" style="width: 100%" />
+            <el-input-number
+              v-model="form.progress"
+              :min="0"
+              :max="100"
+              :step="5"
+              controls-position="right"
+              style="width: 100%"
+            />
           </el-form-item>
           <el-form-item label="禅道地址">
             <el-input v-model="form.zentaoUrl" placeholder="https://zentao.example.com/..." />

@@ -122,7 +122,13 @@ function resetConfig() {
               </el-select>
             </el-form-item>
             <el-form-item label="流水号位数">
-              <el-input-number v-model="config.serialLength" :min="2" :max="6" style="width: 100%" />
+              <el-input-number
+                v-model="config.serialLength"
+                :min="2"
+                :max="6"
+                controls-position="right"
+                style="width: 100%"
+              />
             </el-form-item>
           </div>
         </el-form>

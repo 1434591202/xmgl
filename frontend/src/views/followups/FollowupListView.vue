@@ -526,7 +526,14 @@ function resetFilters() {
             </el-select>
           </el-form-item>
           <el-form-item label="开发进度">
-            <el-input-number v-model="createForm.progress" :min="0" :max="100" :step="5" style="width: 100%" />
+            <el-input-number
+              v-model="createForm.progress"
+              :min="0"
+              :max="100"
+              :step="5"
+              controls-position="right"
+              style="width: 100%"
+            />
           </el-form-item>
           <el-form-item label="开发开始时间">
             <el-date-picker
@@ -589,7 +596,14 @@ function resetFilters() {
             />
           </el-form-item>
           <el-form-item label="当前进度">
-            <el-input-number v-model="convertForm.progress" :min="0" :max="100" :step="5" style="width: 100%" />
+            <el-input-number
+              v-model="convertForm.progress"
+              :min="0"
+              :max="100"
+              :step="5"
+              controls-position="right"
+              style="width: 100%"
+            />
           </el-form-item>
           <el-form-item label="项目备注" class="span-2">
             <el-input v-model="convertForm.remark" type="textarea" :rows="2" />

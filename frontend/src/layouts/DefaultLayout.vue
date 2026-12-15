@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
@@ -10,6 +10,30 @@ const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 const { theme, toggle: toggleTheme } = useTheme()
+
+const SIDEBAR_KEY = 'projectos_sidebar_collapsed'
+const sidebarCollapsed = ref(localStorage.getItem(SIDEBAR_KEY) === '1')
+const narrowQuery = window.matchMedia('(max-width: 900px)')
+const isNarrow = ref(narrowQuery.matches)
+const isCollapsed = computed(() => sidebarCollapsed.value || isNarrow.value)
+const asideWidth = computed(() => (isCollapsed.value ? '64px' : '228px'))
+
+function syncNarrow(event: MediaQueryListEvent) {
+  isNarrow.value = event.matches
+}
+
+function toggleSidebar() {
+  sidebarCollapsed.value = !sidebarCollapsed.value
+  localStorage.setItem(SIDEBAR_KEY, sidebarCollapsed.value ? '1' : '0')
+}
+
+onMounted(() => {
+  narrowQuery.addEventListener('change', syncNarrow)
+})
+
+onBeforeUnmount(() => {
+  narrowQuery.removeEventListener('change', syncNarrow)
+})
 
 const activeMenu = computed(() => (route.meta.activeMenu as string | undefined) ?? route.path)
 const pageTitle = computed(() => (route.meta.title as string | undefined) ?? '')
@@ -29,23 +53,28 @@ async function handleUserCommand(command: string) {
 
 <template>
   <el-container class="layout">
-    <el-aside width="228px" class="layout-aside">
+    <el-aside :width="asideWidth" class="layout-aside" :class="{ 'is-collapsed': isCollapsed }">
       <div class="aside-brand">
         <span class="brand-mark">P</span>
-        <div class="brand-text">
+        <div class="brand-text" :class="{ 'is-hidden': isCollapsed }">
           <strong>PROJECT<b>OS</b></strong>
           <small class="mono">CONTROL CENTER</small>
         </div>
       </div>
 
-      <el-menu router :default-active="activeMenu" class="aside-menu">
+      <el-menu
+        router
+        :default-active="activeMenu"
+        class="aside-menu"
+        :collapse="isCollapsed"
+      >
         <el-menu-item index="/dashboard">
           <el-icon><Odometer /></el-icon>
-          <span>工作台</span>
+          <template #title>工作台</template>
         </el-menu-item>
         <el-menu-item index="/projects">
           <el-icon><Folder /></el-icon>
-          <span>项目管理</span>
+          <template #title>项目管理</template>
         </el-menu-item>
         <el-sub-menu index="coordination">
           <template #title>
@@ -57,15 +86,15 @@ async function handleUserCommand(command: string) {
         </el-sub-menu>
         <el-menu-item index="/followups">
           <el-icon><Promotion /></el-icon>
-          <span>跟进统筹</span>
+          <template #title>跟进统筹</template>
         </el-menu-item>
         <el-menu-item index="/resources">
           <el-icon><Coin /></el-icon>
-          <span>资源管理</span>
+          <template #title>资源管理</template>
         </el-menu-item>
         <el-menu-item index="/notifications">
           <el-icon><Bell /></el-icon>
-          <span>站内通知</span>
+          <template #title>站内通知</template>
         </el-menu-item>
         <el-sub-menu index="system">
           <template #title>
@@ -80,10 +109,23 @@ async function handleUserCommand(command: string) {
         </el-sub-menu>
       </el-menu>
 
-      <div class="aside-meta mono">
+      <div class="aside-meta mono" :class="{ 'is-hidden': isCollapsed }">
         <span class="status-dot"></span>
         V1.0 · ONLINE
       </div>
+
+      <button
+        class="sidebar-handle"
+        type="button"
+        :title="isCollapsed ? '展开侧边栏' : '收起侧边栏'"
+        aria-label="切换侧边栏"
+        @click="toggleSidebar"
+      >
+        <el-icon>
+          <ArrowRightBold v-if="isCollapsed" />
+          <ArrowLeftBold v-else />
+        </el-icon>
+      </button>
     </el-aside>
 
     <el-container class="layout-body">
@@ -130,11 +172,16 @@ async function handleUserCommand(command: string) {
 }
 
 .layout-aside {
+  position: relative;
   display: flex;
   flex-direction: column;
+  overflow: visible;
   background: var(--app-aside-bg);
   border-right: 1px solid var(--app-line);
-  transition: background 0.25s ease;
+  will-change: width;
+  transition:
+    background 0.25s ease,
+    width 0.34s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .aside-brand {
@@ -143,7 +190,23 @@ async function handleUserCommand(command: string) {
   gap: 10px;
   height: 62px;
   padding: 0 18px;
+  overflow: hidden;
   border-bottom: 1px solid var(--app-border-soft);
+  transition: padding 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.brand-text {
+  max-width: 170px;
+  overflow: hidden;
+  white-space: nowrap;
+  transition:
+    max-width 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease;
+}
+
+.brand-text.is-hidden {
+  max-width: 0;
+  opacity: 0;
 }
 
 .brand-mark {
@@ -184,7 +247,9 @@ async function handleUserCommand(command: string) {
   flex: 1;
   padding: 10px;
   overflow-y: auto;
+  overflow-x: hidden;
   border-right: none;
+  transition: padding 0.3s cubic-bezier(0.22, 1, 0.36, 1);
   --el-menu-bg-color: transparent;
   --el-menu-text-color: var(--app-text-muted);
   --el-menu-active-color: var(--app-accent);
@@ -201,6 +266,10 @@ async function handleUserCommand(command: string) {
   border-radius: 4px;
   font-size: 13px;
   letter-spacing: 0.5px;
+  transition:
+    padding 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.2s ease,
+    color 0.2s ease;
 }
 
 .aside-menu :deep(.el-menu-item.is-active) {
@@ -223,15 +292,55 @@ async function handleUserCommand(command: string) {
   color: var(--app-text-strong);
 }
 
+.aside-menu.el-menu--collapse {
+  width: 100%;
+}
+
+.layout-aside.is-collapsed .aside-brand {
+  justify-content: center;
+  padding: 0;
+  gap: 0;
+}
+
+.layout-aside.is-collapsed .aside-menu {
+  width: 64px;
+  padding: 10px 0;
+}
+
+.layout-aside.is-collapsed .aside-menu :deep(.el-menu-item),
+.layout-aside.is-collapsed .aside-menu :deep(.el-sub-menu__title) {
+  justify-content: center;
+  padding: 0 !important;
+}
+
+.layout-aside.is-collapsed .aside-menu :deep(.el-icon) {
+  margin-right: 0;
+}
+
 .aside-meta {
   display: flex;
   align-items: center;
   gap: 8px;
+  max-height: 46px;
   padding: 14px 18px;
+  overflow: hidden;
   font-size: 11px;
   letter-spacing: 1.4px;
   color: var(--app-text-muted);
+  white-space: nowrap;
   border-top: 1px solid var(--app-border-soft);
+  transition:
+    max-height 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    padding 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease;
+}
+
+.aside-meta.is-hidden {
+  max-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  opacity: 0;
+  border-top-color: transparent;
 }
 
 .status-dot {
@@ -306,6 +415,51 @@ async function handleUserCommand(command: string) {
   border-color: var(--app-line-strong);
 }
 
+/* 悬浮在侧边栏时才出现的收起按钮 */
+.sidebar-handle {
+  position: absolute;
+  top: 50%;
+  right: -12px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 48px;
+  padding: 0;
+  font-size: 14px;
+  color: var(--app-text-muted);
+  pointer-events: none;
+  cursor: pointer;
+  background: var(--app-panel-bg);
+  border: 1px solid var(--app-line);
+  border-radius: 7px;
+  opacity: 0;
+  box-shadow: 0 8px 18px -10px rgba(0, 0, 0, 0.8);
+  transform: translateY(-50%) translateX(-4px);
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s ease,
+    color 0.2s ease,
+    border-color 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.layout-aside:hover .sidebar-handle,
+.sidebar-handle:focus-visible {
+  pointer-events: auto;
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
+
+/* 收起后与展开状态一致，仅悬浮侧边栏时显示 */
+
+.sidebar-handle:hover {
+  color: var(--app-accent);
+  background: var(--app-surface-2);
+  border-color: var(--app-line-strong);
+}
+
 .header-clock {
   font-size: 12px;
   letter-spacing: 0.5px;
@@ -341,23 +495,6 @@ async function handleUserCommand(command: string) {
 }
 
 @media (max-width: 900px) {
-  .layout-aside {
-    width: 64px !important;
-  }
-
-  .aside-brand {
-    justify-content: center;
-    padding: 0;
-  }
-
-  .brand-text,
-  .aside-menu :deep(.el-menu-item span),
-  .aside-menu :deep(.el-sub-menu__title span),
-  .aside-menu :deep(.el-sub-menu__icon-arrow),
-  .aside-meta {
-    display: none;
-  }
-
   .layout-header {
     padding: 0 16px;
     background: var(--app-header-bg);

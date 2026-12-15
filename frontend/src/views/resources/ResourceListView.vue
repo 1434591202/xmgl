@@ -400,7 +400,13 @@ function resetFilters() {
             />
           </el-form-item>
           <el-form-item label="续费价格">
-            <el-input-number v-model="form.price" :min="0" :step="100" style="width: 100%" />
+            <el-input-number
+              v-model="form.price"
+              :min="0"
+              :step="100"
+              controls-position="right"
+              style="width: 100%"
+            />
           </el-form-item>
           <el-form-item label="资源负责人" prop="owner">
             <el-select v-model="form.owner" style="width: 100%">

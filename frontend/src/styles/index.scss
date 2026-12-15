@@ -155,6 +155,166 @@ a {
   box-shadow: var(--app-panel-shadow);
 }
 
+/* 弹窗与遮罩：与面板保持同一套深色/亮色语言 */
+.el-overlay {
+  background-color: rgba(3, 8, 15, 0.62);
+  backdrop-filter: blur(2px);
+}
+
+html.light .el-overlay {
+  background-color: rgba(15, 35, 55, 0.32);
+}
+
+.el-overlay-dialog {
+  display: flex;
+  padding: 24px 12px;
+  overflow: auto;
+}
+
+.el-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: 88vh;
+  padding: 0;
+  margin: auto !important;
+  overflow: hidden;
+  background: var(--app-panel-bg);
+  border: 1px solid var(--app-line);
+  border-radius: 10px;
+  box-shadow: var(--app-panel-shadow);
+}
+
+.el-dialog__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 22px;
+  margin: 0;
+  border-bottom: 1px solid var(--app-border-soft);
+}
+
+.el-dialog__title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  color: var(--app-text-strong);
+}
+
+.el-dialog__headerbtn {
+  position: static;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  border-radius: 4px;
+  transition: background-color 0.2s ease;
+}
+
+.el-dialog__headerbtn:hover {
+  background-color: var(--app-surface-2);
+}
+
+.el-dialog__headerbtn .el-dialog__close {
+  color: var(--app-text-muted);
+}
+
+.el-dialog__headerbtn:hover .el-dialog__close {
+  color: var(--app-accent);
+}
+
+.el-dialog__body {
+  flex: 1;
+  min-height: 0;
+  padding: 20px 22px 4px;
+  overflow-y: auto;
+}
+
+.el-dialog__footer {
+  padding: 14px 22px 18px;
+  background: var(--app-surface-1);
+  border-top: 1px solid var(--app-border-soft);
+}
+
+.el-dialog__footer .el-button {
+  min-width: 72px;
+}
+
+.el-dialog .el-form-item {
+  margin-bottom: 16px;
+}
+
+.el-dialog .el-form-item__label {
+  padding-bottom: 6px;
+  font-size: 12px;
+  letter-spacing: 0.3px;
+  color: var(--app-text-muted);
+}
+
+.el-dialog .el-input__wrapper,
+.el-dialog .el-select__wrapper,
+.el-dialog .el-textarea__inner {
+  background-color: var(--app-surface-1);
+  border-radius: 5px;
+  box-shadow: 0 0 0 1px var(--app-border-soft) inset;
+  transition: box-shadow 0.2s ease;
+}
+
+.el-dialog .el-input__wrapper:hover,
+.el-dialog .el-select__wrapper:hover,
+.el-dialog .el-textarea__inner:hover {
+  box-shadow: 0 0 0 1px var(--app-line-strong) inset;
+}
+
+.el-dialog .el-input__wrapper.is-focus,
+.el-dialog .el-select__wrapper.is-focused,
+.el-dialog .el-textarea__inner:focus {
+  box-shadow:
+    0 0 0 1px var(--app-accent) inset,
+    0 0 0 3px rgba(34, 211, 238, 0.12);
+}
+
+.el-dialog .el-input-number {
+  width: 100%;
+}
+
+.el-dialog .el-input-number .el-input-number__decrease,
+.el-dialog .el-input-number .el-input-number__increase {
+  color: var(--app-text-muted);
+  background: var(--app-surface-2);
+  border-color: var(--app-border-soft);
+}
+
+.el-dialog .el-textarea__inner {
+  padding: 8px 12px;
+  line-height: 1.7;
+}
+
+/* 确认框 */
+.el-message-box {
+  padding: 18px 20px;
+  background: var(--app-panel-bg);
+  border: 1px solid var(--app-line);
+  border-radius: 10px;
+  box-shadow: var(--app-panel-shadow);
+}
+
+.el-message-box__title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--app-text-strong);
+}
+
+.el-message-box__content {
+  padding-top: 10px;
+  color: var(--app-text-body);
+}
+
+.el-message-box__btns {
+  padding-top: 16px;
+}
+
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;

@@ -482,7 +482,14 @@ async function submitCustomer() {
       <el-form ref="progressFormRef" :model="progressForm" :rules="progressRules" label-position="top">
         <div class="form-grid">
           <el-form-item label="更新进度" prop="progress">
-            <el-input-number v-model="progressForm.progress" :min="0" :max="100" :step="5" style="width: 100%" />
+            <el-input-number
+              v-model="progressForm.progress"
+              :min="0"
+              :max="100"
+              :step="5"
+              controls-position="right"
+              style="width: 100%"
+            />
           </el-form-item>
           <el-form-item label="更新日期" prop="date">
             <el-date-picker
