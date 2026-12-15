@@ -18,7 +18,7 @@ const resourceBodySchema = z.object({
   name: z.string().trim().min(1, '请输入资源名称').max(200),
   type: z.string().trim().optional(),
   typeId: z.string().optional(),
-  projectId: z.string().nullable().optional(),
+  projectId: z.string({ error: '请选择所属项目' }).trim().min(1, '请选择所属项目'),
   vendor: z.string().max(100).optional(),
   purchaseDate: z.string().nullable().optional(),
   expireDate: z.string().min(1, '请选择到期日期'),

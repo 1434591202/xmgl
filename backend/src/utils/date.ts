@@ -32,7 +32,9 @@ export function toDate(value: unknown): Date | null {
   if (typeof value !== 'string' || value.trim() === '') {
     return null
   }
-  const date = new Date(`${value.trim()}T00:00:00`)
+  const text = value.trim()
+  // 纯日期按 UTC 零点解析，与 MySQL DATE 列（Prisma 按 UTC 写入）保持一致，避免日期少一天
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(text) ? new Date(`${text}T00:00:00.000Z`) : new Date(text)
   return Number.isNaN(date.getTime()) ? null : date
 }
 

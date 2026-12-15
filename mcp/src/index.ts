@@ -499,12 +499,12 @@ server.registerTool(
   'create_resource',
   {
     title: '新增资源',
-    description: '新增一条资源台账记录（服务器、域名、数据库等），需要资源名称、类型和到期日期。',
+    description: '新增一条资源台账记录（服务器、域名、数据库等），需要资源名称、类型、所属项目和到期日期。',
     inputSchema: {
       name: z.string().min(1).describe('资源名称'),
       type: z.string().optional().describe('资源类型编码或名称，如 server/domain/database'),
       typeId: z.string().optional().describe('资源类型 ID（来自 get_resource_types）'),
-      projectId: z.string().nullable().optional().describe('关联项目 ID，可不传或传 null'),
+      projectId: z.string().min(1).describe('所属项目 ID（必填，来自 get_project_list）'),
       vendor: z.string().optional().describe('供应商'),
       purchaseDate: z.string().nullable().optional().describe('购买日期 YYYY-MM-DD'),
       expireDate: z.string().min(1).describe('到期日期 YYYY-MM-DD'),
@@ -528,7 +528,7 @@ server.registerTool(
       name: z.string().min(1).optional(),
       type: z.string().optional().describe('资源类型编码或名称'),
       typeId: z.string().optional().describe('资源类型 ID'),
-      projectId: z.string().nullable().optional().describe('关联项目 ID，传 null 可清空'),
+      projectId: z.string().min(1).optional().describe('所属项目 ID，不传沿用原值'),
       vendor: z.string().optional(),
       purchaseDate: z.string().nullable().optional().describe('购买日期 YYYY-MM-DD，传 null 可清空'),
       expireDate: z.string().optional().describe('到期日期 YYYY-MM-DD'),

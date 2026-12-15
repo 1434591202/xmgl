@@ -14,7 +14,7 @@ export interface ResourceInput {
   name: string
   type?: string
   typeId?: string
-  projectId?: string | null
+  projectId: string
   vendor?: string
   purchaseDate?: string | null
   expireDate: string
@@ -70,16 +70,16 @@ async function resolveType(type?: string, typeId?: string) {
   throw new ValidationError('请选择资源类型')
 }
 
-async function resolveProject(projectId?: string | null) {
-  if (!projectId) {
-    return null
-  }
+async function resolveProject(projectId: string) {
   const parsed = parseId(projectId)
   if (!parsed) {
-    return null
+    throw new ValidationError('请选择所属项目')
   }
   const project = await prisma.project.findFirst({ where: { id: parsed, deletedAt: null } })
-  return project ? project.id : null
+  if (!project) {
+    throw new ValidationError('所属项目不存在')
+  }
+  return project.id
 }
 
 export async function listResources(auth: AuthUser, req: Request) {
