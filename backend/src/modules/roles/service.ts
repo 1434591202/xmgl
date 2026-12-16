@@ -1,5 +1,5 @@
 import { prisma } from '../../config/prisma'
-import { ConflictError, NotFoundError, ValidationError } from '../../utils/http-error'
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../utils/http-error'
 import { parseId } from '../../utils/code'
 import { writeAuditLog } from '../../utils/audit'
 import { roleToDto } from '../../utils/mapping'
@@ -11,6 +11,18 @@ const roleInclude = {
 } as const
 
 const DATA_SCOPES = ['all', 'self', 'assigned']
+
+const SUPER_ADMIN_CODE = 'super_admin'
+
+function assertSuperAdminRolePermission(
+  actor: AuthUser,
+  role: { name: string; code: string },
+) {
+  const isSuperAdminRole = role.code === SUPER_ADMIN_CODE || role.name === '超级管理员'
+  if (isSuperAdminRole && !actor.roles.includes(SUPER_ADMIN_CODE)) {
+    throw new ForbiddenError('只有超级管理员可以管理超级管理员角色')
+  }
+}
 
 export async function listRoles() {
   const rows = await prisma.sysRole.findMany({
@@ -87,6 +99,7 @@ export async function updateRole(
   input: { name?: string; description?: string; dataScope?: string },
 ) {
   const role = await findRole(id)
+  assertSuperAdminRolePermission(actor, role)
 
   if (input.dataScope && !DATA_SCOPES.includes(input.dataScope)) {
     throw new ValidationError('数据范围不合法')
@@ -115,6 +128,7 @@ export async function updateRole(
 
 export async function setRolePermissions(actor: AuthUser, id: string, codes: string[]) {
   const role = await findRole(id)
+  assertSuperAdminRolePermission(actor, role)
 
   const permissions = await prisma.sysPermission.findMany({
     where: { code: { in: codes } },
@@ -151,6 +165,9 @@ export async function setRolePermissions(actor: AuthUser, id: string, codes: str
 export async function deleteRole(actor: AuthUser, id: string) {
   const role = await findRole(id)
 
+  if (role.code === SUPER_ADMIN_CODE || role.name === '超级管理员') {
+    throw new ConflictError('超级管理员角色不可删除')
+  }
   if (role.isBuiltin) {
     throw new ConflictError('内置角色不可删除')
   }

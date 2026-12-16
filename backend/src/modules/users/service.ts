@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs'
 import crypto from 'node:crypto'
 import { prisma } from '../../config/prisma'
-import { ConflictError, NotFoundError, ValidationError } from '../../utils/http-error'
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../utils/http-error'
 import { parseId } from '../../utils/code'
 import { writeAuditLog } from '../../utils/audit'
 import { parsePage, pageResult, queryString } from '../../utils/query'
@@ -11,8 +11,70 @@ import type { Prisma } from '@prisma/client'
 import type { Request } from 'express'
 
 const userInclude = {
-  userRoles: { include: { role: { select: { id: true, name: true } } } },
+  userRoles: { include: { role: { select: { id: true, name: true, code: true } } } },
 } satisfies Prisma.SysUserInclude
+
+const SUPER_ADMIN_CODE = 'super_admin'
+
+function actorIsSuperAdmin(actor: AuthUser) {
+  return actor.roles.includes(SUPER_ADMIN_CODE)
+}
+
+function isSuperAdminUser(user: { userRoles: { role: { name: string; code?: string | null } }[] }) {
+  return user.userRoles.some(
+    (item) => item.role.code === SUPER_ADMIN_CODE || item.role.name === '超级管理员',
+  )
+}
+
+/** 超级管理员账号只能由超级管理员管理 */
+async function assertUserManageable(actor: AuthUser, user: Awaited<ReturnType<typeof findUser>>) {
+  if (isSuperAdminUser(user) && !actorIsSuperAdmin(actor)) {
+    throw new ForbiddenError('只有超级管理员可以管理超级管理员账号')
+  }
+}
+
+/** 只有超级管理员可以授予超级管理员角色 */
+async function assertRoleAssignable(actor: AuthUser, roleIds: bigint[]) {
+  if (roleIds.length === 0) {
+    return
+  }
+  const roles = await prisma.sysRole.findMany({
+    where: { id: { in: roleIds } },
+    select: { name: true, code: true },
+  })
+  const hasSuper = roles.some(
+    (role) => role.code === SUPER_ADMIN_CODE || role.name === '超级管理员',
+  )
+  if (hasSuper && !actorIsSuperAdmin(actor)) {
+    throw new ForbiddenError('只有超级管理员可以授予超级管理员角色')
+  }
+}
+
+/** 系统内至少保留一个启用的超级管理员 */
+async function assertKeepSuperAdmin(
+  user: Awaited<ReturnType<typeof findUser>>,
+  roleIds: bigint[],
+) {
+  if (!isSuperAdminUser(user)) {
+    return
+  }
+  const roles = await prisma.sysRole.findMany({
+    where: { id: { in: roleIds } },
+    select: { name: true, code: true },
+  })
+  const keepsSuper = roles.some(
+    (role) => role.code === SUPER_ADMIN_CODE || role.name === '超级管理员',
+  )
+  if (keepsSuper) {
+    return
+  }
+  const count = await prisma.sysUser.count({
+    where: { status: 'active', userRoles: { some: { role: { code: SUPER_ADMIN_CODE } } } },
+  })
+  if (count <= 1) {
+    throw new ValidationError('系统必须保留至少一个超级管理员')
+  }
+}
 
 export async function listUsers(req: Request) {
   const query = parsePage(req, 20)
@@ -116,6 +178,7 @@ export async function createUser(actor: AuthUser, input: UserInput) {
   if (roleIds.length === 0) {
     throw new ValidationError('请选择角色')
   }
+  await assertRoleAssignable(actor, roleIds)
 
   const created = await prisma.sysUser.create({
     data: {
@@ -155,7 +218,13 @@ async function findUser(id: string) {
 
 export async function updateUser(actor: AuthUser, id: string, input: UserInput) {
   const user = await findUser(id)
+  await assertUserManageable(actor, user)
   const roleIds = await resolveRoleIds(input)
+
+  if (roleIds.length > 0) {
+    await assertRoleAssignable(actor, roleIds)
+    await assertKeepSuperAdmin(user, roleIds)
+  }
 
   const updated = await prisma.$transaction(async (tx) => {
     if (roleIds.length > 0) {
@@ -190,10 +259,11 @@ export async function updateUser(actor: AuthUser, id: string, input: UserInput) 
 
 export async function setUserStatus(actor: AuthUser, id: string, status: 'active' | 'disabled') {
   const user = await findUser(id)
+  await assertUserManageable(actor, user)
 
   if (status === 'disabled') {
-    if (user.username === 'admin') {
-      throw new ValidationError('内置超级管理员账号不可禁用')
+    if (isSuperAdminUser(user)) {
+      throw new ValidationError('超级管理员账号不可禁用')
     }
     if (user.id.toString() === actor.userId) {
       throw new ValidationError('不能禁用当前登录账号')
@@ -219,6 +289,7 @@ export async function setUserStatus(actor: AuthUser, id: string, status: 'active
 
 export async function resetPassword(actor: AuthUser, id: string) {
   const user = await findUser(id)
+  await assertUserManageable(actor, user)
   const tempPassword = crypto.randomBytes(4).toString('hex')
 
   await prisma.sysUser.update({

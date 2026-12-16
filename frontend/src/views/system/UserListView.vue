@@ -5,6 +5,7 @@ import { userApi, type UserPayload } from '@/api/users'
 import { roleApi, type RoleOption } from '@/api/roles'
 import type { UserItem, UserStatus } from '@/types/domain'
 import { usePermission } from '@/composables/usePermission'
+import { useUserStore } from '@/stores/user'
 
 const heroTitle = '用户管理'
 
@@ -14,6 +15,24 @@ const roleFilter = ref('all')
 
 const users = ref<UserItem[]>([])
 const { can } = usePermission()
+const userStore = useUserStore()
+
+/** 超级管理员账号只能由超级管理员管理，且不可禁用 */
+function isSuperAdminRow(row: UserItem) {
+  return (row.roleNames ?? []).includes('超级管理员')
+}
+
+function canManageRow(row: UserItem) {
+  return can('system:user') && (userStore.isSuperAdmin || !isSuperAdminRow(row))
+}
+
+function canDisableRow(row: UserItem) {
+  return canManageRow(row) && !isSuperAdminRow(row)
+}
+
+const roleChoices = computed(() =>
+  roles.value.filter((role) => userStore.isSuperAdmin || role.code !== 'super_admin'),
+)
 const roles = ref<RoleOption[]>([])
 const loading = ref(false)
 
@@ -239,7 +258,7 @@ onMounted(() => {
           <el-input v-model="keyword" class="toolbar-search" placeholder="搜索账号 / 姓名 / 电话" clearable />
           <el-select v-model="roleFilter" placeholder="角色">
             <el-option label="全部角色" value="all" />
-            <el-option v-for="role in roles" :key="role.id" :label="role.name" :value="role.id" />
+            <el-option v-for="role in roleChoices" :key="role.id" :label="role.name" :value="role.id" />
           </el-select>
           <el-select v-model="statusFilter" placeholder="账号状态">
             <el-option label="全部状态" value="all" />
@@ -288,10 +307,10 @@ onMounted(() => {
         </el-table-column>
         <el-table-column label="操作" width="210" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="can('system:user')" link type="primary" @click="openEdit(row)">编辑</el-button>
-            <el-button v-if="can('system:user')" link type="primary" @click="resetPassword(row)">重置密码</el-button>
+            <el-button v-if="canManageRow(row)" link type="primary" @click="openEdit(row)">编辑</el-button>
+            <el-button v-if="canManageRow(row)" link type="primary" @click="resetPassword(row)">重置密码</el-button>
             <el-button
-              v-if="can('system:user')"
+              v-if="canDisableRow(row)"
               link
               :type="row.status === 'active' ? 'danger' : 'success'"
               :disabled="row.username === 'admin' && row.status === 'active'"
@@ -315,7 +334,7 @@ onMounted(() => {
           </el-form-item>
           <el-form-item label="角色" prop="roleIds">
             <el-select v-model="form.roleIds" multiple style="width: 100%">
-              <el-option v-for="role in roles" :key="role.id" :label="role.name" :value="role.id" />
+              <el-option v-for="role in roleChoices" :key="role.id" :label="role.name" :value="role.id" />
             </el-select>
           </el-form-item>
           <el-form-item label="手机号">
