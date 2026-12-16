@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import AppPagination from '@/components/AppPagination.vue'
+import { usePermission } from '@/composables/usePermission'
 import { resourceApi, type ResourcePayload } from '@/api/resources'
 import { projectApi } from '@/api/projects'
 import { userApi } from '@/api/users'
@@ -25,6 +26,7 @@ const keyword = ref('')
 const typeFilter = ref<'all' | string>('all')
 const renewalFilter = ref<'all' | RenewalStatus>('all')
 const expiryFilter = ref<'all' | 'soon' | 'expired'>('all')
+const { can } = usePermission()
 const page = ref(1)
 const pageSize = ref(10)
 
@@ -64,6 +66,10 @@ async function loadTypes() {
 }
 
 async function loadProjects() {
+  if (!can('project:read')) {
+    projectOptions.value = []
+    return
+  }
   try {
     const { data } = await projectApi.list({ pageSize: 200 })
     projectOptions.value = data.list ?? []
@@ -349,7 +355,7 @@ onMounted(() => {
         </div>
       </div>
       <div class="hero-actions">
-        <el-button type="primary" @click="openCreate">新增资源</el-button>
+        <el-button v-if="can('resource:create')" type="primary" @click="openCreate">新增资源</el-button>
       </div>
     </section>
 
@@ -421,11 +427,16 @@ onMounted(() => {
         </el-table-column>
         <el-table-column label="操作" width="176" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="row.renewalStatus !== 'stopped'" link type="primary" @click="renewResource(row)">
+            <el-button
+              v-if="row.renewalStatus !== 'stopped' && can('resource:update')"
+              link
+              type="primary"
+              @click="renewResource(row)"
+            >
               续费
             </el-button>
-            <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
-            <el-button link type="danger" @click="removeResource(row)">删除</el-button>
+            <el-button v-if="can('resource:update')" link type="primary" @click="openEdit(row)">编辑</el-button>
+            <el-button v-if="can('resource:delete')" link type="danger" @click="removeResource(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>

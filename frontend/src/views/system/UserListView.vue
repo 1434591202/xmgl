@@ -2,8 +2,9 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { userApi, type UserPayload } from '@/api/users'
-import { roleApi } from '@/api/roles'
-import type { RoleItem, UserItem, UserStatus } from '@/types/domain'
+import { roleApi, type RoleOption } from '@/api/roles'
+import type { UserItem, UserStatus } from '@/types/domain'
+import { usePermission } from '@/composables/usePermission'
 
 const heroTitle = '用户管理'
 
@@ -12,7 +13,8 @@ const statusFilter = ref<'all' | UserStatus>('all')
 const roleFilter = ref('all')
 
 const users = ref<UserItem[]>([])
-const roles = ref<RoleItem[]>([])
+const { can } = usePermission()
+const roles = ref<RoleOption[]>([])
 const loading = ref(false)
 
 const summary = computed(() => ({
@@ -56,7 +58,7 @@ async function loadUsers() {
 
 async function loadRoles() {
   try {
-    const { data } = await roleApi.list()
+    const { data } = await roleApi.options()
     roles.value = data ?? []
   } catch {
     // 请求层已统一提示
@@ -227,7 +229,7 @@ onMounted(() => {
         </div>
       </div>
       <div class="hero-actions">
-        <el-button type="primary" @click="openCreate">新增用户</el-button>
+        <el-button v-if="can('system:user')" type="primary" @click="openCreate">新增用户</el-button>
       </div>
     </section>
 
@@ -286,9 +288,10 @@ onMounted(() => {
         </el-table-column>
         <el-table-column label="操作" width="210" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
-            <el-button link type="primary" @click="resetPassword(row)">重置密码</el-button>
+            <el-button v-if="can('system:user')" link type="primary" @click="openEdit(row)">编辑</el-button>
+            <el-button v-if="can('system:user')" link type="primary" @click="resetPassword(row)">重置密码</el-button>
             <el-button
+              v-if="can('system:user')"
               link
               :type="row.status === 'active' ? 'danger' : 'success'"
               :disabled="row.username === 'admin' && row.status === 'active'"

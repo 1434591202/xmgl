@@ -9,9 +9,18 @@ export interface RolePayload {
   permissions?: string[]
 }
 
+export interface RoleOption {
+  id: string
+  name: string
+  code: string
+}
+
 export const roleApi = {
   list() {
     return get<RoleItem[]>('/roles')
+  },
+  options() {
+    return get<RoleOption[]>('/roles/options')
   },
   create(data: RolePayload) {
     return post<RoleItem>('/roles', data)
@@ -27,5 +36,8 @@ export const roleApi = {
   },
   permissionGroups() {
     return get<PermissionGroup[]>('/permissions')
+  },
+  permissionOptions() {
+    return get<PermissionGroup[]>('/permissions/options')
   },
 }

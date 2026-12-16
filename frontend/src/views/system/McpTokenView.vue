@@ -5,6 +5,7 @@ import { tokenApi } from '@/api/tokens'
 import { roleApi } from '@/api/roles'
 import { projectApi } from '@/api/projects'
 import { useUserStore } from '@/stores/user'
+import { usePermission } from '@/composables/usePermission'
 import {
   TOKEN_STATUS_META,
   type McpTokenItem,
@@ -15,6 +16,7 @@ import {
 const heroTitle = 'MCP Token'
 
 const userStore = useUserStore()
+const { can } = usePermission()
 
 const keyword = ref('')
 const statusFilter = ref<'all' | TokenStatus>('all')
@@ -65,18 +67,22 @@ async function loadTokens() {
 
 async function loadPermissionOptions() {
   try {
-    const { data } = await roleApi.permissionGroups()
+    const { data } = await roleApi.permissionOptions()
     const owned = new Set(userStore.currentUser?.permissions ?? [])
     permissionOptions.value = (data ?? [])
       .flatMap((group) => group.items.map((item) => ({ value: item.value, label: item.label })))
       // Token 权限不能超过当前账号自身权限，避免提交后被后端拒绝
-      .filter((item) => owned.size === 0 || owned.has(item.value))
+      .filter((item) => userStore.isSuperAdmin || owned.has(item.value))
   } catch {
     // 请求层已统一提示
   }
 }
 
 async function loadProjects() {
+  if (!can('project:read')) {
+    projectOptions.value = []
+    return
+  }
   try {
     const { data } = await projectApi.list({ pageSize: 200 })
     projectOptions.value = data.list ?? []
@@ -207,7 +213,7 @@ onMounted(() => {
         </div>
       </div>
       <div class="hero-actions">
-        <el-button type="primary" @click="openCreate">创建 Token</el-button>
+        <el-button v-if="can('system:token')" type="primary" @click="openCreate">创建 Token</el-button>
       </div>
     </section>
 
@@ -265,7 +271,7 @@ onMounted(() => {
         </el-table-column>
         <el-table-column label="操作" width="90" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="row.status === 'active'" link type="danger" @click="revokeToken(row)">撤销</el-button>
+            <el-button v-if="row.status === 'active' && can('system:token')" link type="danger" @click="revokeToken(row)">撤销</el-button>
             <span v-else class="text-muted">—</span>
           </template>
         </el-table-column>

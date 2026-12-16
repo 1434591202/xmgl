@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import AppPagination from '@/components/AppPagination.vue'
+import { usePermission } from '@/composables/usePermission'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { followupApi } from '@/api/followups'
@@ -31,6 +32,7 @@ const loading = ref(false)
 const keyword = ref('')
 const contractFilter = ref<'all' | ContractStatus>('all')
 const followFilter = ref<'all' | FollowStatus>('all')
+const { can } = usePermission()
 const page = ref(1)
 const pageSize = ref(10)
 
@@ -487,7 +489,7 @@ function resetFilters() {
         </div>
       </div>
       <div class="hero-actions">
-        <el-button type="primary" @click="openCreate">新增跟进</el-button>
+        <el-button v-if="can('followup:create')" type="primary" @click="openCreate">新增跟进</el-button>
       </div>
     </section>
 
@@ -566,10 +568,10 @@ function resetFilters() {
           <template #default="{ row }">
             <div class="row-actions">
               <el-button link type="primary" @click="openDetail(row)">详情</el-button>
-              <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
+              <el-button v-if="can('followup:update')" link type="primary" @click="openEdit(row)">编辑</el-button>
               <el-button link type="primary" @click="openRecords(row)">记录</el-button>
               <el-button v-if="canConvert(row)" link type="warning" @click="openConvert(row)">转正式</el-button>
-              <el-button link type="danger" @click="removeFollowup(row)">删除</el-button>
+              <el-button v-if="can('followup:update')" link type="danger" @click="removeFollowup(row)">删除</el-button>
             </div>
           </template>
         </el-table-column>
@@ -753,7 +755,7 @@ function resetFilters() {
           </el-form>
           <div class="drawer-actions">
             <el-button @click="recordsVisible = false">关闭</el-button>
-            <el-button type="primary" :loading="recordSubmitting" @click="submitRecord">添加记录</el-button>
+            <el-button v-if="can('followup:update')" type="primary" :loading="recordSubmitting" @click="submitRecord">添加记录</el-button>
           </div>
         </div>
       </div>

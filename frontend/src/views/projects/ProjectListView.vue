@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import AppPagination from '@/components/AppPagination.vue'
+import { usePermission } from '@/composables/usePermission'
 import { projectApi } from '@/api/projects'
 import { userApi } from '@/api/users'
 import {
@@ -47,6 +48,7 @@ const keyword = ref('')
 const statusFilter = ref<'all' | ProjectStatus>('all')
 const ownerFilter = ref('all')
 const categoryFilter = ref('all')
+const { can } = usePermission()
 const page = ref(1)
 const pageSize = ref(10)
 
@@ -351,7 +353,7 @@ function statusMeta(status: ProjectStatus): StatusMeta {
         </div>
       </div>
       <div class="hero-actions">
-        <el-button type="primary" @click="openCreate">新增项目</el-button>
+        <el-button v-if="can('project:create')" type="primary" @click="openCreate">新增项目</el-button>
         <el-button plain @click="handleExport">导出</el-button>
       </div>
     </section>
@@ -424,8 +426,8 @@ function statusMeta(status: ProjectStatus): StatusMeta {
             <div class="row-actions">
               <el-button link type="primary" @click="router.push(`/projects/${row.id}`)">查看</el-button>
               <el-button link type="primary" @click="openCustomer(row)">客户资料</el-button>
-              <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
-              <el-button link type="danger" @click="removeProject(row)">删除</el-button>
+              <el-button v-if="can('project:update')" link type="primary" @click="openEdit(row)">编辑</el-button>
+              <el-button v-if="can('project:delete')" link type="danger" @click="removeProject(row)">删除</el-button>
             </div>
           </template>
         </el-table-column>

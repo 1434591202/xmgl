@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'elem
 import { useUserStore } from '@/stores/user'
 import { projectApi, type ProjectLogItem, type ProjectMember } from '@/api/projects'
 import { userApi } from '@/api/users'
+import { usePermission } from '@/composables/usePermission'
 import {
   PROJECT_STATUS_META,
   RENEWAL_STATUS_META,
@@ -39,6 +40,7 @@ interface SourceFollowupInfo {
 
 const route = useRoute()
 const router = useRouter()
+const { can } = usePermission()
 const userStore = useUserStore()
 
 interface StatusMeta {
@@ -182,6 +184,10 @@ async function loadOperationLogs() {
 }
 
 async function loadResources() {
+  if (!can('resource:read')) {
+    projectResources.value = []
+    return
+  }
   try {
     const { data } = await projectApi.resources(projectId.value)
     projectResources.value = (data ?? []) as ResourceItem[]
@@ -498,7 +504,7 @@ async function submitCustomer() {
         <el-tab-pane label="客户资料" name="customer">
           <div class="tab-toolbar">
             <span class="text-soft">客户资料独立维护，不与项目字段混填</span>
-            <el-button type="primary" size="small" @click="openCustomerDialog">编辑客户资料</el-button>
+            <el-button v-if="can('project:update')" type="primary" size="small" @click="openCustomerDialog">编辑客户资料</el-button>
           </div>
           <dl class="detail-grid detail-block">
             <div class="detail-item"><dt>客户名称</dt><dd>{{ project.customer }}</dd></div>
@@ -511,7 +517,7 @@ async function submitCustomer() {
         <el-tab-pane :label="`项目成员 (${memberCount})`" name="members">
           <div class="tab-toolbar">
             <span class="text-soft">负责人固定参与项目，其他成员可随时调整</span>
-            <el-button type="primary" size="small" @click="openMemberDialog">添加成员</el-button>
+            <el-button v-if="can('project:update')" type="primary" size="small" @click="openMemberDialog">添加成员</el-button>
           </div>
           <div v-if="memberCount" class="member-grid">
             <div v-for="member in memberList" :key="member.userId" class="member-card">
@@ -524,7 +530,7 @@ async function submitCustomer() {
                 负责人
               </el-tag>
               <el-button
-                v-else
+                v-else-if="can('project:update')"
                 class="member-remove"
                 type="danger"
                 link
@@ -541,7 +547,7 @@ async function submitCustomer() {
         <el-tab-pane :label="`进度历史 (${progressHistory.length})`" name="progress">
           <div class="tab-toolbar">
             <span class="text-soft">按时间倒序记录每次进度调整</span>
-            <el-button type="primary" size="small" @click="openProgressDialog">添加进度记录</el-button>
+            <el-button v-if="can('project:update')" type="primary" size="small" @click="openProgressDialog">添加进度记录</el-button>
           </div>
           <el-timeline v-if="progressHistory.length" class="detail-timeline">
             <el-timeline-item
@@ -563,7 +569,7 @@ async function submitCustomer() {
           <el-empty v-else description="暂无进度记录" />
         </el-tab-pane>
 
-        <el-tab-pane :label="`项目资源 (${projectResources.length})`" name="resources">
+        <el-tab-pane v-if="can('resource:read')" :label="`项目资源 (${projectResources.length})`" name="resources">
           <el-table v-if="projectResources.length" v-loading="relatedLoading" :data="projectResources">
             <el-table-column prop="name" label="资源名称" min-width="170" />
             <el-table-column label="类型" width="110">

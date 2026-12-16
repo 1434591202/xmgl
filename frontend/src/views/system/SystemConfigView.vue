@@ -4,9 +4,11 @@ import { ElMessage } from 'element-plus'
 import { systemConfigApi } from '@/api/system-config'
 import { userApi } from '@/api/users'
 import type { SystemConfig, UserOption } from '@/types/domain'
+import { usePermission } from '@/composables/usePermission'
 
 const heroTitle = '系统配置'
 
+const { can } = usePermission()
 const config = reactive<SystemConfig>({
   codePrefix: 'P',
   codeSeparator: '-',
@@ -144,7 +146,7 @@ onMounted(() => {
       </div>
       <div class="hero-actions">
         <el-button plain @click="resetConfig">恢复默认</el-button>
-        <el-button type="primary" @click="saveConfig">保存配置</el-button>
+        <el-button v-if="can('system:config')" type="primary" @click="saveConfig">保存配置</el-button>
       </div>
     </section>
 

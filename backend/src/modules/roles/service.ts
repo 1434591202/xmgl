@@ -20,6 +20,15 @@ export async function listRoles() {
   return rows.map(roleToDto)
 }
 
+/** 用户管理下拉用的角色目录，登录后即可访问 */
+export async function listRoleOptions() {
+  const rows = await prisma.sysRole.findMany({
+    orderBy: [{ isBuiltin: 'desc' }, { id: 'asc' }],
+    select: { id: true, name: true, code: true },
+  })
+  return rows.map((row) => ({ id: row.id.toString(), name: row.name, code: row.code }))
+}
+
 async function findRole(id: string) {
   const roleId = parseId(id)
   if (!roleId) {

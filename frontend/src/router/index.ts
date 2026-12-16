@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import DefaultLayout from '@/layouts/DefaultLayout.vue'
 import { useUserStore } from '@/stores/user'
 
@@ -24,49 +25,49 @@ const routes: RouteRecordRaw[] = [
         path: 'projects',
         name: 'projects',
         component: () => import('@/views/projects/ProjectListView.vue'),
-        meta: { title: '项目列表' },
+        meta: { title: '项目列表', permission: 'project:read' },
       },
       {
         path: 'projects/:id',
         name: 'project-detail',
         component: () => import('@/views/projects/ProjectDetailView.vue'),
-        meta: { title: '项目详情', activeMenu: '/projects' },
+        meta: { title: '项目详情', activeMenu: '/projects', permission: 'project:read' },
       },
       {
         path: 'coordination/development',
         name: 'coordination-development',
         component: () => import('@/views/coordination/CoordinationView.vue'),
-        meta: { title: '开发中项目' },
+        meta: { title: '开发中项目', permission: 'project:coordinate' },
       },
       {
         path: 'coordination/maintenance',
         name: 'coordination-maintenance',
         component: () => import('@/views/coordination/CoordinationView.vue'),
-        meta: { title: '维护中项目' },
+        meta: { title: '维护中项目', permission: 'project:coordinate' },
       },
       {
         path: 'followups',
         name: 'followups',
         component: () => import('@/views/followups/FollowupListView.vue'),
-        meta: { title: '跟进' },
+        meta: { title: '跟进', permission: 'followup:read' },
       },
       {
         path: 'followups/:id',
         name: 'followup-detail',
         component: () => import('@/views/followups/FollowupDetailView.vue'),
-        meta: { title: '跟进详情', activeMenu: '/followups' },
+        meta: { title: '跟进详情', activeMenu: '/followups', permission: 'followup:read' },
       },
       {
         path: 'resources',
         name: 'resources',
         component: () => import('@/views/resources/ResourceListView.vue'),
-        meta: { title: '资源管理' },
+        meta: { title: '资源管理', permission: 'resource:read' },
       },
       {
         path: 'notifications',
         name: 'notifications',
         component: () => import('@/views/notifications/NotificationListView.vue'),
-        meta: { title: '站内通知' },
+        meta: { title: '站内通知', permission: 'notification:read' },
       },
       {
         path: 'profile',
@@ -78,31 +79,31 @@ const routes: RouteRecordRaw[] = [
         path: 'system/users',
         name: 'system-users',
         component: () => import('@/views/system/UserListView.vue'),
-        meta: { title: '用户管理' },
+        meta: { title: '用户管理', permission: 'system:user' },
       },
       {
         path: 'system/roles',
         name: 'system-roles',
         component: () => import('@/views/system/RoleListView.vue'),
-        meta: { title: '角色与权限' },
+        meta: { title: '角色与权限', permission: 'system:role' },
       },
       {
         path: 'system/mcp-tokens',
         name: 'system-mcp-tokens',
         component: () => import('@/views/system/McpTokenView.vue'),
-        meta: { title: 'MCP Token' },
+        meta: { title: 'MCP Token', permission: 'system:token' },
       },
       {
         path: 'system/operation-logs',
         name: 'system-operation-logs',
         component: () => import('@/views/system/OperationLogView.vue'),
-        meta: { title: '操作日志' },
+        meta: { title: '操作日志', permission: 'system:log' },
       },
       {
         path: 'system/config',
         name: 'system-config',
         component: () => import('@/views/system/SystemConfigView.vue'),
-        meta: { title: '系统配置' },
+        meta: { title: '系统配置', permission: 'system:config' },
       },
     ],
   },
@@ -134,6 +135,12 @@ router.beforeEach(async (to) => {
     } catch {
       return { path: '/login', query: { redirect: to.fullPath } }
     }
+  }
+
+  const permission = to.meta.permission as string | undefined
+  if (permission && !userStore.hasPermission(permission)) {
+    ElMessage.warning('没有访问该页面的权限')
+    return { path: '/dashboard', replace: true }
   }
 
   return true

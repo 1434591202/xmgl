@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { requirePermission } from '../../middleware/auth'
 import { ValidationError } from '../../utils/http-error'
-import { createRole, deleteRole, listRoles, setRolePermissions, updateRole } from './service'
+import { createRole, deleteRole, listRoleOptions, listRoles, setRolePermissions, updateRole } from './service'
 
 export const rolesRouter = Router()
 
@@ -16,6 +16,11 @@ function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {
 
 rolesRouter.get('/', requirePermission('system:role'), async (_req, res) => {
   res.json({ code: 'OK', message: 'ok', data: await listRoles() })
+})
+
+// 用户管理分配角色用的目录，登录后即可访问
+rolesRouter.get('/options', async (_req, res) => {
+  res.json({ code: 'OK', message: 'ok', data: await listRoleOptions() })
 })
 
 rolesRouter.post('/', requirePermission('system:role'), async (req, res) => {

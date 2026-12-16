@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { roleApi, type RolePayload } from '@/api/roles'
+import { usePermission } from '@/composables/usePermission'
 import {
   DATA_SCOPE_META,
   type DataScope,
@@ -11,6 +12,7 @@ import {
 
 const heroTitle = '角色与权限'
 
+const { can } = usePermission()
 const roles = ref<RoleItem[]>([])
 const permissionGroups = ref<PermissionGroup[]>([])
 const loading = ref(false)
@@ -243,7 +245,7 @@ onMounted(() => {
         </div>
       </div>
       <div class="hero-actions">
-        <el-button type="primary" @click="openCreate">新增角色</el-button>
+        <el-button v-if="can('system:role')" type="primary" @click="openCreate">新增角色</el-button>
       </div>
     </section>
 
@@ -279,8 +281,8 @@ onMounted(() => {
         <header class="panel-head">
           <span class="panel-title">角色详情</span>
           <div class="head-actions">
-            <el-button v-if="!selected.builtin" link type="danger" @click="removeRole">删除角色</el-button>
-            <el-button type="primary" size="small" @click="saveRole">保存权限</el-button>
+            <el-button v-if="!selected.builtin && can('system:role')" link type="danger" @click="removeRole">删除角色</el-button>
+            <el-button v-if="can('system:role')" type="primary" size="small" @click="saveRole">保存权限</el-button>
           </div>
         </header>
 

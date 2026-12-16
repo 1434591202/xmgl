@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { followupApi } from '@/api/followups'
+import { usePermission } from '@/composables/usePermission'
 import {
   CONTRACT_STATUS_META,
   FOLLOW_STATUS_META,
@@ -14,6 +15,7 @@ import {
 
 const route = useRoute()
 const router = useRouter()
+const { can } = usePermission()
 
 const followupId = computed(() => String(route.params.id ?? ''))
 const followup = ref<Followup | null>(null)
@@ -226,7 +228,7 @@ async function handleConvert() {
       </div>
       <div class="hero-actions">
         <el-button plain @click="router.push('/followups')">返回列表</el-button>
-        <el-button v-if="canConvert" type="primary" :loading="converting" @click="handleConvert">
+        <el-button v-if="canConvert && can('followup:convert')" type="primary" :loading="converting" @click="handleConvert">
           转为正式项目
         </el-button>
         <el-button
@@ -273,7 +275,7 @@ async function handleConvert() {
         <el-tab-pane label="客户资料" name="customer">
           <div class="tab-toolbar">
             <span class="text-soft">客户资料独立维护，不与跟进字段混填</span>
-            <el-button type="primary" size="small" @click="openCustomerDialog">编辑客户资料</el-button>
+            <el-button v-if="can('followup:update')" type="primary" size="small" @click="openCustomerDialog">编辑客户资料</el-button>
           </div>
           <dl class="detail-grid detail-block">
             <div class="detail-item"><dt>客户名称</dt><dd>{{ followup.customer }}</dd></div>
@@ -300,7 +302,7 @@ async function handleConvert() {
           <div class="tab-toolbar">
             <span class="text-soft">按时间倒序展示每次跟进沟通</span>
             <el-button
-              v-if="followup.followStatus === 'following'"
+              v-if="followup.followStatus === 'following' && can('followup:update')"
               type="primary"
               size="small"
               @click="openRecordDialog"

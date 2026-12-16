@@ -39,6 +39,62 @@ const activeMenu = computed(() => (route.meta.activeMenu as string | undefined) 
 const pageTitle = computed(() => (route.meta.title as string | undefined) ?? '')
 const displayName = computed(() => userStore.currentUser?.realName || userStore.currentUser?.username || '未登录')
 const avatarText = computed(() => displayName.value.slice(0, 1).toUpperCase())
+
+interface NavChild {
+  index: string
+  label: string
+  permission?: string
+}
+
+interface NavGroup {
+  index: string
+  label: string
+  icon: string
+  permission?: string
+  children?: NavChild[]
+}
+
+/** 按当前账号权限过滤导航，无权限的菜单直接不渲染 */
+const navItems = computed<NavGroup[]>(() => {
+  const groups: NavGroup[] = [
+    { index: '/dashboard', label: '工作台', icon: 'Odometer' },
+    {
+      index: 'projects',
+      label: '项目',
+      icon: 'Folder',
+      children: [
+        { index: '/projects', label: '项目列表', permission: 'project:read' },
+        { index: '/coordination/development', label: '开发中项目', permission: 'project:coordinate' },
+        { index: '/coordination/maintenance', label: '维护中项目', permission: 'project:coordinate' },
+      ],
+    },
+    { index: '/followups', label: '跟进', icon: 'Promotion', permission: 'followup:read' },
+    { index: '/resources', label: '资源管理', icon: 'Coin', permission: 'resource:read' },
+    { index: '/notifications', label: '站内通知', icon: 'Bell', permission: 'notification:read' },
+    {
+      index: 'system',
+      label: '系统管理',
+      icon: 'Setting',
+      children: [
+        { index: '/system/users', label: '用户管理', permission: 'system:user' },
+        { index: '/system/roles', label: '角色与权限', permission: 'system:role' },
+        { index: '/system/mcp-tokens', label: 'MCP Token', permission: 'system:token' },
+        { index: '/system/operation-logs', label: '操作日志', permission: 'system:log' },
+        { index: '/system/config', label: '系统配置', permission: 'system:config' },
+      ],
+    },
+  ]
+
+  return groups
+    .map((group) =>
+      group.children
+        ? { ...group, children: group.children.filter((child) => userStore.hasPermission(child.permission)) }
+        : group,
+    )
+    .filter((group) =>
+      group.children ? group.children.length > 0 : userStore.hasPermission(group.permission),
+    )
+})
 const { time: clock } = useClock()
 
 async function handleUserCommand(command: string) {
@@ -72,42 +128,21 @@ async function handleUserCommand(command: string) {
         class="aside-menu"
         :collapse="isCollapsed"
       >
-        <el-menu-item index="/dashboard">
-          <el-icon><Odometer /></el-icon>
-          <template #title>工作台</template>
-        </el-menu-item>
-        <el-sub-menu index="projects">
-          <template #title>
-            <el-icon><Folder /></el-icon>
-            <span>项目</span>
-          </template>
-          <el-menu-item index="/projects">项目列表</el-menu-item>
-          <el-menu-item index="/coordination/development">开发中项目</el-menu-item>
-          <el-menu-item index="/coordination/maintenance">维护中项目</el-menu-item>
-        </el-sub-menu>
-        <el-menu-item index="/followups">
-          <el-icon><Promotion /></el-icon>
-          <template #title>跟进</template>
-        </el-menu-item>
-        <el-menu-item index="/resources">
-          <el-icon><Coin /></el-icon>
-          <template #title>资源管理</template>
-        </el-menu-item>
-        <el-menu-item index="/notifications">
-          <el-icon><Bell /></el-icon>
-          <template #title>站内通知</template>
-        </el-menu-item>
-        <el-sub-menu index="system">
-          <template #title>
-            <el-icon><Setting /></el-icon>
-            <span>系统管理</span>
-          </template>
-          <el-menu-item index="/system/users">用户管理</el-menu-item>
-          <el-menu-item index="/system/roles">角色与权限</el-menu-item>
-          <el-menu-item index="/system/mcp-tokens">MCP Token</el-menu-item>
-          <el-menu-item index="/system/operation-logs">操作日志</el-menu-item>
-          <el-menu-item index="/system/config">系统配置</el-menu-item>
-        </el-sub-menu>
+        <template v-for="item in navItems" :key="item.index">
+          <el-sub-menu v-if="item.children" :index="item.index">
+            <template #title>
+              <el-icon><component :is="item.icon" /></el-icon>
+              <span>{{ item.label }}</span>
+            </template>
+            <el-menu-item v-for="child in item.children" :key="child.index" :index="child.index">
+              {{ child.label }}
+            </el-menu-item>
+          </el-sub-menu>
+          <el-menu-item v-else :index="item.index">
+            <el-icon><component :is="item.icon" /></el-icon>
+            <template #title>{{ item.label }}</template>
+          </el-menu-item>
+        </template>
       </el-menu>
 
       <div class="aside-meta mono" :class="{ 'is-hidden': isCollapsed }">
